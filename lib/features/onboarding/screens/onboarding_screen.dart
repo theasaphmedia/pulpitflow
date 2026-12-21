@@ -3,10 +3,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'package:phosphor_flutter/phosphor_flutter.dart';
+
 import '../../../core/theme/app_theme.dart';
+import '../../../shared/state/onboarding_provider.dart';
 import '../../../shared/state/profile_provider.dart';
 import '../../../shared/state/theme_provider.dart';
-import '../../../shared/state/onboarding_provider.dart';
+import '../../../shared/widgets/brand.dart';
 
 class OnboardingScreen extends ConsumerStatefulWidget {
   const OnboardingScreen({super.key});
@@ -112,929 +115,665 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final pulpitTheme = ref.watch(themeProvider);
-    final colors = PulpitColors.of(pulpitTheme);
+    final theme = ref.watch(themeProvider);
+    final colors = PulpitColors.of(theme);
+    final palette = theme.palette;
+    final step = _currentPage; // 0 = welcome, 1-3 = setup
 
     return Scaffold(
       backgroundColor: colors.background,
-      body: Stack(
-        children: [
-          // Background radial glow
-          Positioned.fill(
-            child: Container(
-              decoration: BoxDecoration(
-                gradient: RadialGradient(
-                  center: const Alignment(0, -0.4),
-                  radius: 1.2,
-                  colors: [
-                    colors.accent.withValues(alpha: 0.10),
-                    colors.background,
-                  ],
-                ),
-              ),
-            ),
-          ),
-
-          SafeArea(
-            child: Column(
-              children: [
-                // ── Top bar ──────────────────────────────────────────
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-                  child: Row(
-                    children: [
-                      // Logo mark
-                      Container(
-                        width: 36,
-                        height: 36,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: colors.accent.withValues(alpha: 0.12),
-                          border: Border.all(
-                            color: colors.accent.withValues(alpha: 0.3),
+      body: SafeArea(
+        child: Column(
+          children: [
+            // ── Top bar: mark, step, skip ─────────────────────────────
+            SizedBox(
+              height: 56,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 8, 0),
+                child: Row(
+                  children: [
+                    if (step > 0)
+                      Transform.translate(
+                        offset: const Offset(-12, 0),
+                        child: IconButton(
+                          tooltip: 'Back',
+                          onPressed: _saving
+                              ? null
+                              : step == 1
+                              ? () => _pageController.previousPage(
+                                  duration: const Duration(milliseconds: 400),
+                                  curve: Curves.easeOutCubic,
+                                )
+                              : _prevPage,
+                          icon: Icon(
+                            Icons.arrow_back_ios_new_rounded,
+                            size: 18,
+                            color: colors.textPrimary,
                           ),
                         ),
-                        child: Icon(
-                          Icons.menu_book_rounded,
-                          size: 18,
-                          color: colors.accent,
-                        ),
-                      ),
+                      )
+                    else ...[
+                      FlameMark(size: 22, palette: palette),
                       const SizedBox(width: 10),
                       Text(
                         'PulpitFlow',
-                        style: PulpitFonts.cormorantGaramond(
-                          fontSize: 20,
+                        style: PulpitFonts.display(
+                          fontSize: 17,
                           fontWeight: FontWeight.w700,
                           color: colors.textPrimary,
                         ),
                       ),
-                      const Spacer(),
-                      if (_currentPage > 0)
-                        TextButton(
-                          onPressed: _saving ? null : () => _finish(skip: true),
-                          child: Text(
-                            'Skip',
-                            style: PulpitFonts.inter(
-                              fontSize: 13,
-                              color: colors.textSecondary,
+                    ],
+                    const Spacer(),
+                    if (step > 0)
+                      Text(
+                        'STEP $step OF 3',
+                        style: PulpitType.eyebrow(colors.textSecondary),
+                      ),
+                    if (step > 0) const SizedBox(width: 4),
+                    TextButton(
+                      onPressed: _saving ? null : () => _finish(skip: true),
+                      style: TextButton.styleFrom(
+                        foregroundColor: colors.textSecondary,
+                      ),
+                      child: Text(
+                        step == 0 ? 'Skip for now' : 'Skip',
+                        style: PulpitFonts.inter(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            // Thin progress line for the three setup steps.
+            AnimatedOpacity(
+              opacity: step > 0 ? 1 : 0,
+              duration: const Duration(milliseconds: 250),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Row(
+                  children: [
+                    for (var i = 1; i <= 3; i++) ...[
+                      if (i > 1) const SizedBox(width: 6),
+                      Expanded(
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 300),
+                          height: 3,
+                          decoration: BoxDecoration(
+                            color: i <= step ? colors.accent : colors.border,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            Expanded(
+              child: PageView(
+                controller: _pageController,
+                physics: const NeverScrollableScrollPhysics(),
+                onPageChanged: (i) => setState(() => _currentPage = i),
+                children: [
+                  _StepWelcome(
+                    colors: colors,
+                    palette: palette,
+                    onBegin: _nextPage,
+                  ),
+                  _StepPage(
+                    colors: colors,
+                    eyebrow: 'You',
+                    title: 'What should we',
+                    accent: 'call you?',
+                    subtitle:
+                        'This is how your sermons and profile are signed.',
+                    button: _primaryBtn(colors, 'Continue', _nextPage),
+                    children: [
+                      _label(colors, 'YOUR NAME'),
+                      _textField(
+                        colors,
+                        controller: _nameCtrl,
+                        hint: 'e.g. Solomon Stephen',
+                        autofill: AutofillHints.name,
+                        capitalization: TextCapitalization.words,
+                      ),
+                      const SizedBox(height: 24),
+                      _label(colors, 'HOW PEOPLE ADDRESS YOU'),
+                      _choiceWrap(
+                        colors,
+                        options: kMinistryTitles,
+                        selected: _ministryTitle,
+                        onSelect: (v) => setState(() => _ministryTitle = v),
+                      ),
+                    ],
+                  ),
+                  _StepPage(
+                    colors: colors,
+                    eyebrow: 'Your church',
+                    title: 'Where do you',
+                    accent: 'serve?',
+                    subtitle:
+                        'Your church will matter more here soon: members will '
+                        'be able to find it.',
+                    button: _primaryBtn(colors, 'Continue', _nextPage),
+                    children: [
+                      _label(colors, 'CHURCH NAME'),
+                      _textField(
+                        colors,
+                        controller: _churchCtrl,
+                        hint: 'e.g. Grace Chapel',
+                        autofill: AutofillHints.organizationName,
+                        capitalization: TextCapitalization.words,
+                      ),
+                      const SizedBox(height: 20),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                _label(colors, 'CITY'),
+                                _textField(
+                                  colors,
+                                  controller: _cityCtrl,
+                                  hint: 'Lagos',
+                                  autofill: AutofillHints.addressCity,
+                                  capitalization: TextCapitalization.words,
+                                ),
+                              ],
                             ),
                           ),
-                        ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                _label(colors, 'COUNTRY'),
+                                _textField(
+                                  colors,
+                                  controller: _countryCtrl,
+                                  hint: 'Nigeria',
+                                  autofill: AutofillHints.countryName,
+                                  capitalization: TextCapitalization.words,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 24),
+                      _label(colors, 'TRADITION'),
+                      _choiceWrap(
+                        colors,
+                        options: kDenominations,
+                        selected: _denomination,
+                        onSelect: (v) => setState(() => _denomination = v),
+                      ),
                     ],
                   ),
-                ),
-
-                // ── Step indicators (hidden on hero page 0) ──────────
-                AnimatedOpacity(
-                  opacity: _currentPage > 0 ? 1.0 : 0.0,
-                  duration: const Duration(milliseconds: 300),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 20),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: List.generate(3, (i) {
-                        // page 0 = hero, pages 1-3 = form steps
-                        final formPage = _currentPage - 1;
-                        final active = i == formPage;
-                        final done = i < formPage;
-                        return AnimatedContainer(
-                          duration: const Duration(milliseconds: 300),
-                          margin: const EdgeInsets.symmetric(horizontal: 4),
-                          width: active ? 28 : 8,
-                          height: 8,
-                          decoration: BoxDecoration(
-                            color: active || done
-                                ? colors.accent
-                                : colors.border,
-                            borderRadius: BorderRadius.circular(4),
-                          ),
-                        );
-                      }),
+                  _StepPage(
+                    colors: colors,
+                    eyebrow: 'Your Bible',
+                    title: 'Which Bible do you',
+                    accent: 'preach from?',
+                    subtitle:
+                        'New sermons start in this translation. You can '
+                        'change it for any passage.',
+                    button: _primaryBtn(
+                      colors,
+                      'Start Preparing',
+                      _finish,
+                      busy: _saving,
                     ),
-                  ),
-                ),
-
-                // ── Pages ────────────────────────────────────────────
-                Expanded(
-                  child: PageView(
-                    controller: _pageController,
-                    physics: const NeverScrollableScrollPhysics(),
-                    onPageChanged: (i) => setState(() => _currentPage = i),
                     children: [
-                      // Page 0: Hero welcome
-                      _StepHero(
-                        colors: colors,
-                        onGetStarted: _nextPage,
-                        onSkip: () => _finish(skip: true),
-                      ),
-                      // Page 1: Name & Title
-                      _StepOne(
-                        colors: colors,
-                        nameCtrl: _nameCtrl,
-                        ministryTitle: _ministryTitle,
-                        onTitleChanged: (v) =>
-                            setState(() => _ministryTitle = v),
-                        onNext: _nextPage,
-                      ),
-                      // Page 2: Church & Location
-                      _StepTwo(
-                        colors: colors,
-                        churchCtrl: _churchCtrl,
-                        cityCtrl: _cityCtrl,
-                        countryCtrl: _countryCtrl,
-                        denomination: _denomination,
-                        onDenominationChanged: (v) =>
-                            setState(() => _denomination = v),
-                        onNext: _nextPage,
-                        onBack: _prevPage,
-                      ),
-                      // Page 3: Bible Translation + Finish
-                      _StepThree(
-                        colors: colors,
-                        translation: _translation,
-                        onTranslationChanged: (v) =>
-                            setState(() => _translation = v),
-                        saving: _saving,
-                        onFinish: () => _finish(),
-                        onBack: _prevPage,
-                      ),
+                      for (final t in kOnboardingTranslations)
+                        _translationRow(
+                          colors,
+                          code: t.$1,
+                          name: t.$2,
+                          note: t.$3,
+                          selected: _translation == t.$1,
+                          onTap: () => setState(() => _translation = t.$1),
+                        ),
                     ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ── Step 0: Hero Welcome ──────────────────────────────────────────────────────
-
-class _StepHero extends StatelessWidget {
-  final PulpitColors colors;
-  final VoidCallback onGetStarted;
-  final VoidCallback onSkip;
-
-  const _StepHero({
-    required this.colors,
-    required this.onGetStarted,
-    required this.onSkip,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      physics: const AlwaysScrollableScrollPhysics(
-        parent: BouncingScrollPhysics(),
-      ),
-      padding: const EdgeInsets.fromLTRB(28, 8, 28, 32),
-      child: Column(
-        children: [
-          const SizedBox(height: 24),
-
-          // Logo mark
-          Container(
-            width: 80,
-            height: 80,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: colors.card,
-              border: Border.all(
-                color: colors.accent.withValues(alpha: 0.35),
-                width: 1.5,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: colors.accent.withValues(alpha: 0.18),
-                  blurRadius: 40,
-                  spreadRadius: 8,
-                ),
-              ],
-            ),
-            child: Icon(
-              Icons.menu_book_rounded,
-              size: 40,
-              color: colors.accent,
-            ),
-          )
-              .animate()
-              .fadeIn(duration: 600.ms)
-              .scale(begin: const Offset(0.7, 0.7), curve: Curves.elasticOut),
-
-          const SizedBox(height: 20),
-
-          // Title
-          Text(
-            'Welcome to\nPulpitFlow',
-            textAlign: TextAlign.center,
-            style: PulpitFonts.cormorantGaramond(
-              fontSize: 38,
-              fontWeight: FontWeight.w700,
-              color: colors.textPrimary,
-              height: 1.1,
-            ),
-          )
-              .animate()
-              .fadeIn(delay: 200.ms, duration: 500.ms)
-              .slideY(begin: 0.15, end: 0, curve: Curves.easeOutCubic),
-
-          const SizedBox(height: 12),
-
-          // Tagline
-          Text(
-            'The Word. Delivered.',
-            textAlign: TextAlign.center,
-            style: PulpitFonts.inter(
-              fontSize: 14,
-              color: colors.textSecondary,
-              letterSpacing: 2.5,
-              fontWeight: FontWeight.w400,
-            ),
-          )
-              .animate()
-              .fadeIn(delay: 350.ms, duration: 500.ms),
-
-          const SizedBox(height: 28),
-
-          // Value props
-          ...[
-            (Icons.edit_note_rounded, 'Prepare sermons',
-                'Write, structure, and organise your messages with ease'),
-            (Icons.cast_rounded, 'Preach with confidence',
-                'Live projection, timer, and scripture display in one place'),
-            (Icons.auto_stories_rounded, 'Grow your ministry',
-                'Track streaks, reflect on sermons, and study the Word deeper'),
-          ].asMap().entries.map((entry) {
-            final i = entry.key;
-            final (icon, title, subtitle) = entry.value;
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 14),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: colors.accent.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Icon(icon, size: 20, color: colors.accent),
-                  ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          title,
-                          style: PulpitFonts.inter(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w600,
-                            color: colors.textPrimary,
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          subtitle,
-                          style: PulpitFonts.inter(
-                            fontSize: 12,
-                            color: colors.textSecondary,
-                            height: 1.5,
-                          ),
-                        ),
-                      ],
-                    ),
                   ),
                 ],
-              )
-                  .animate()
-                  .fadeIn(delay: Duration(milliseconds: 450 + i * 100), duration: 400.ms)
-                  .slideX(begin: 0.1, end: 0, curve: Curves.easeOutCubic),
-            );
-          }),
-
-          const SizedBox(height: 24),
-
-          // Get Started button
-          _continueBtn(colors, label: 'Get Started', onTap: onGetStarted)
-              .animate()
-              .fadeIn(delay: 800.ms, duration: 400.ms)
-              .slideY(begin: 0.2, end: 0, curve: Curves.easeOutCubic),
-
-          const SizedBox(height: 16),
-
-          // Skip setup
-          GestureDetector(
-            onTap: onSkip,
-            child: Text(
-              'Skip setup',
-              style: PulpitFonts.inter(
-                fontSize: 13,
-                color: colors.textSecondary,
-                decoration: TextDecoration.underline,
-                decorationColor: colors.textSecondary,
               ),
             ),
-          ).animate().fadeIn(delay: 900.ms, duration: 400.ms),
-        ],
+          ],
+        ),
       ),
     );
   }
 }
 
-// ── Step 1: Name & Title ──────────────────────────────────────────────────────
+// ── Welcome ──────────────────────────────────────────────────────────────────
 
-class _StepOne extends StatelessWidget {
-  final PulpitColors colors;
-  final TextEditingController nameCtrl;
-  final String ministryTitle;
-  final ValueChanged<String> onTitleChanged;
-  final VoidCallback onNext;
-
-  const _StepOne({
+class _StepWelcome extends StatelessWidget {
+  const _StepWelcome({
     required this.colors,
-    required this.nameCtrl,
-    required this.ministryTitle,
-    required this.onTitleChanged,
-    required this.onNext,
+    required this.palette,
+    required this.onBegin,
   });
+
+  final PulpitColors colors;
+  final PulpitPalette palette;
+  final VoidCallback onBegin;
 
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      physics: const AlwaysScrollableScrollPhysics(
-        parent: BouncingScrollPhysics(),
-      ),
-      padding: const EdgeInsets.fromLTRB(24, 8, 24, 32),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Heading
-          Text(
-            'Welcome to\nPulpitFlow',
-            style: PulpitFonts.cormorantGaramond(
-              fontSize: 40,
-              fontWeight: FontWeight.w700,
-              color: colors.textPrimary,
-              height: 1.1,
-            ),
-          )
-              .animate()
-              .fadeIn(duration: 500.ms)
-              .slideY(begin: 0.2, end: 0, curve: Curves.easeOutCubic),
-          const SizedBox(height: 10),
-          Text(
-            "Let's set up your ministry profile.",
-            style: PulpitFonts.inter(
-              fontSize: 15,
-              color: colors.textSecondary,
-              height: 1.5,
-            ),
-          )
-              .animate()
-              .fadeIn(delay: 100.ms, duration: 500.ms)
-              .slideY(begin: 0.2, end: 0, curve: Curves.easeOutCubic),
-          const SizedBox(height: 36),
-
-          // Name field
-          _label(colors, 'Your Name'),
-          const SizedBox(height: 8),
-          _textField(
-            colors,
-            controller: nameCtrl,
-            hint: 'e.g. Solomon Stephen',
-            icon: Icons.person_rounded,
-          ),
-          const SizedBox(height: 20),
-
-          // Ministry Title
-          _label(colors, 'Ministry Title'),
-          const SizedBox(height: 8),
-          _dropdown<String>(
-            colors,
-            value: ministryTitle,
-            items: kMinistryTitles,
-            icon: Icons.badge_rounded,
-            onChanged: (v) => onTitleChanged(v!),
-          ),
-          const SizedBox(height: 40),
-
-          // Continue button
-          _continueBtn(colors, label: 'Continue', onTap: onNext),
-        ],
-      ),
-    );
-  }
-}
-
-// ── Step 2: Church & Location ────────────────────────────────────────────────
-
-class _StepTwo extends StatelessWidget {
-  final PulpitColors colors;
-  final TextEditingController churchCtrl;
-  final TextEditingController cityCtrl;
-  final TextEditingController countryCtrl;
-  final String denomination;
-  final ValueChanged<String> onDenominationChanged;
-  final VoidCallback onNext;
-  final VoidCallback onBack;
-
-  const _StepTwo({
-    required this.colors,
-    required this.churchCtrl,
-    required this.cityCtrl,
-    required this.countryCtrl,
-    required this.denomination,
-    required this.onDenominationChanged,
-    required this.onNext,
-    required this.onBack,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      physics: const AlwaysScrollableScrollPhysics(
-        parent: BouncingScrollPhysics(),
-      ),
-      padding: const EdgeInsets.fromLTRB(24, 8, 24, 32),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Your Church',
-            style: PulpitFonts.cormorantGaramond(
-              fontSize: 40,
-              fontWeight: FontWeight.w700,
-              color: colors.textPrimary,
-              height: 1.1,
-            ),
-          )
-              .animate()
-              .fadeIn(duration: 500.ms)
-              .slideY(begin: 0.2, end: 0, curve: Curves.easeOutCubic),
-          const SizedBox(height: 10),
-          Text(
-            'Tell us about your ministry home.',
-            style: PulpitFonts.inter(
-              fontSize: 15,
-              color: colors.textSecondary,
-              height: 1.5,
-            ),
-          )
-              .animate()
-              .fadeIn(delay: 100.ms, duration: 500.ms)
-              .slideY(begin: 0.2, end: 0, curve: Curves.easeOutCubic),
-          const SizedBox(height: 36),
-
-          _label(colors, 'Church Name'),
-          const SizedBox(height: 8),
-          _textField(
-            colors,
-            controller: churchCtrl,
-            hint: 'e.g. Grace Chapel',
-            icon: Icons.church_rounded,
-          ),
-          const SizedBox(height: 20),
-
-          _label(colors, 'Denomination'),
-          const SizedBox(height: 8),
-          _dropdown<String>(
-            colors,
-            value: denomination,
-            items: kDenominations,
-            icon: Icons.account_balance_rounded,
-            onChanged: (v) => onDenominationChanged(v!),
-          ),
-          const SizedBox(height: 20),
-
-          Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _label(colors, 'City'),
-                    const SizedBox(height: 8),
-                    _textField(
-                      colors,
-                      controller: cityCtrl,
-                      hint: 'Lagos',
-                      icon: Icons.location_city_rounded,
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _label(colors, 'Country'),
-                    const SizedBox(height: 8),
-                    _textField(
-                      colors,
-                      controller: countryCtrl,
-                      hint: 'Nigeria',
-                      icon: Icons.flag_rounded,
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 40),
-
-          Row(
-            children: [
-              _backBtn(colors, onTap: onBack),
-              const SizedBox(width: 12),
-              Expanded(child: _continueBtn(colors, label: 'Continue', onTap: onNext)),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-// ── Step 3: Translation ──────────────────────────────────────────────────────
-
-class _StepThree extends StatelessWidget {
-  final PulpitColors colors;
-  final String translation;
-  final ValueChanged<String> onTranslationChanged;
-  final bool saving;
-  final VoidCallback onFinish;
-  final VoidCallback onBack;
-
-  const _StepThree({
-    required this.colors,
-    required this.translation,
-    required this.onTranslationChanged,
-    required this.saving,
-    required this.onFinish,
-    required this.onBack,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    const translations = [
-      ('KJV', 'King James Version', 'The timeless classic'),
-      ('NIV', 'New Int\'l Version', 'Clear & contemporary'),
-      ('ESV', 'Eng. Standard Version', 'Literal accuracy'),
-      ('NLT', 'New Living Translation', 'Easy to read'),
-      ('AMP', 'Amplified Bible', 'Expanded meaning'),
-      ('NKJV', 'New King James', 'Modern KJV'),
+    final glow = LivingLight.tones(palette).glow;
+    const promises = [
+      ('Prepare', 'Write the message, pull in any passage in seconds.'),
+      ('Preach', 'Your notes and scripture, large and calm, in the pulpit.'),
+      ('Study', 'The Hebrew and Greek beneath the English.'),
     ];
-
-    return SingleChildScrollView(
-      physics: const AlwaysScrollableScrollPhysics(
-        parent: BouncingScrollPhysics(),
-      ),
-      padding: const EdgeInsets.fromLTRB(24, 8, 24, 32),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Your Bible',
-            style: PulpitFonts.cormorantGaramond(
-              fontSize: 40,
-              fontWeight: FontWeight.w700,
-              color: colors.textPrimary,
-              height: 1.1,
-            ),
-          )
-              .animate()
-              .fadeIn(duration: 500.ms)
-              .slideY(begin: 0.2, end: 0, curve: Curves.easeOutCubic),
-          const SizedBox(height: 10),
-          Text(
-            'Choose your default Bible translation.',
-            style: PulpitFonts.inter(
-              fontSize: 15,
-              color: colors.textSecondary,
-              height: 1.5,
-            ),
-          )
-              .animate()
-              .fadeIn(delay: 100.ms, duration: 500.ms)
-              .slideY(begin: 0.2, end: 0, curve: Curves.easeOutCubic),
-          const SizedBox(height: 28),
-
-          // Translation cards
-          ...translations.asMap().entries.map((entry) {
-            final i = entry.key;
-            final t = entry.value;
-            final selected = t.$1 == translation;
-            return Padding(
-              padding: const EdgeInsets.only(bottom: 10),
-              child: GestureDetector(
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  onTranslationChanged(t.$1);
-                },
-                child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 200),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 14,
-                  ),
-                  decoration: BoxDecoration(
-                    color: selected
-                        ? colors.accent.withValues(alpha: 0.10)
-                        : colors.card,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(
-                      color: selected ? colors.accent : colors.border,
-                      width: selected ? 1.5 : 1,
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
+      children: [
+        LivingLight(
+          palette: palette,
+          radius: 16,
+          padding: const EdgeInsets.fromLTRB(22, 24, 22, 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'FOR THOSE WHO CARRY THE WORD',
+                style: PulpitType.eyebrow(LivingLight.inkSoft),
+              ),
+              const SizedBox(height: 14),
+              Text.rich(
+                TextSpan(
+                  children: [
+                    const TextSpan(text: 'From the study\nto the '),
+                    TextSpan(
+                      text: 'pulpit',
+                      style: PulpitFonts.scripture(
+                        fontSize: 40,
+                        fontStyle: FontStyle.italic,
+                        color: glow,
+                      ),
+                    ),
+                  ],
+                ),
+                style: PulpitFonts.display(
+                  fontSize: 40,
+                  fontWeight: FontWeight.w300,
+                  height: 1.06,
+                  letterSpacing: -1,
+                  color: LivingLight.ink,
+                ),
+              ),
+              const SizedBox(height: 22),
+              Container(
+                height: 1,
+                color: LivingLight.ink.withValues(alpha: 0.15),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                '“Preach the word; be instant in season, out of season.”',
+                style: PulpitFonts.scripture(
+                  fontSize: 17,
+                  height: 1.45,
+                  color: LivingLight.ink,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '2 TIMOTHY 4:2 · KJV',
+                style: PulpitType.eyebrow(LivingLight.inkSoft),
+              ),
+            ],
+          ),
+        ).animate().fadeIn(duration: 500.ms),
+        const SizedBox(height: 28),
+        for (var i = 0; i < promises.length; i++)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 18),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: 40,
+                  child: Text(
+                    '0${i + 1}',
+                    style: PulpitFonts.display(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w300,
+                      height: 1.1,
+                      color: colors.accent,
                     ),
                   ),
-                  child: Row(
+                ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Container(
-                        width: 44,
-                        height: 44,
-                        decoration: BoxDecoration(
-                          color: selected
-                              ? colors.accent.withValues(alpha: 0.15)
-                              : colors.background,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Center(
-                          child: Text(
-                            t.$1,
-                            style: PulpitFonts.cormorantGaramond(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                              color: selected
-                                  ? colors.accent
-                                  : colors.textSecondary,
-                            ),
-                          ),
+                      Text(
+                        promises[i].$1,
+                        style: PulpitFonts.inter(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: colors.textPrimary,
                         ),
                       ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              t.$2,
-                              style: PulpitFonts.inter(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w600,
-                                color: selected
-                                    ? colors.textPrimary
-                                    : colors.textPrimary,
-                              ),
-                            ),
-                            Text(
-                              t.$3,
-                              style: PulpitFonts.inter(
-                                fontSize: 11,
-                                color: colors.textSecondary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (selected)
-                        Icon(
-                          Icons.check_circle_rounded,
-                          size: 20,
-                          color: colors.accent,
-                        ),
+                      const SizedBox(height: 2),
+                      Text(promises[i].$2, style: PulpitType.label(colors)),
                     ],
                   ),
-                )
-                    .animate()
-                    .fadeIn(
-                      delay: Duration(milliseconds: 50 + i * 60),
-                      duration: 400.ms,
-                    )
-                    .slideX(begin: 0.1, end: 0, curve: Curves.easeOutCubic),
-            ));
-          }),
-
-          const SizedBox(height: 32),
-
-          // Back + Finish buttons
-          Row(
-            children: [
-              _backBtn(colors, onTap: onBack),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _finishBtn(colors, saving: saving, onTap: onFinish),
-              ),
-            ],
-          ),
-        ],
-      ),
+                ),
+              ],
+            ),
+          ).animate().fadeIn(delay: (200 + i * 90).ms, duration: 400.ms),
+        const SizedBox(height: 14),
+        _primaryBtn(colors, 'Set Up My Study', onBegin),
+        const SizedBox(height: 10),
+        Text(
+          'Three short questions. You can change any answer later in Settings.',
+          textAlign: TextAlign.center,
+          style: PulpitType.caption(colors),
+        ),
+      ],
     );
   }
 }
 
-// ── Shared helpers ─────────────────────────────────────────────────────────────
+// ── One setup step ───────────────────────────────────────────────────────────
+
+class _StepPage extends StatelessWidget {
+  const _StepPage({
+    required this.colors,
+    required this.eyebrow,
+    required this.title,
+    required this.accent,
+    required this.subtitle,
+    required this.children,
+    required this.button,
+  });
+
+  final PulpitColors colors;
+  final String eyebrow;
+  final String title;
+  final String accent;
+  final String subtitle;
+  final List<Widget> children;
+  final Widget button;
+
+  @override
+  Widget build(BuildContext context) {
+    final inset = MediaQuery.of(context).viewInsets.bottom;
+    return ListView(
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      padding: EdgeInsets.fromLTRB(20, 24, 20, 32 + inset),
+      children: [
+        Text(eyebrow.toUpperCase(), style: PulpitType.eyebrow(colors.accent)),
+        const SizedBox(height: 8),
+        Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(text: '$title '),
+              TextSpan(
+                text: accent,
+                style: PulpitType.accentItalic(colors, size: 34),
+              ),
+            ],
+          ),
+          style: PulpitType.headline(colors, size: 34),
+        ),
+        const SizedBox(height: 10),
+        Text(subtitle, style: PulpitType.label(colors)),
+        const SizedBox(height: 28),
+        ...children,
+        const SizedBox(height: 32),
+        button,
+      ],
+    );
+  }
+}
+
+// ── Shared pieces ────────────────────────────────────────────────────────────
 
 const kMinistryTitles = [
-  'Pastor', 'Bishop', 'Reverend', 'Elder', 'Evangelist',
-  'Apostle', 'Prophet', 'Deacon', 'Minister', 'Chaplain',
+  'Pastor',
+  'Bishop',
+  'Reverend',
+  'Elder',
+  'Evangelist',
+  'Apostle',
+  'Prophet',
+  'Deacon',
+  'Minister',
+  'Chaplain',
 ];
 
 const kDenominations = [
-  'Non-denominational', 'Baptist', 'Pentecostal', 'Methodist',
-  'Presbyterian', 'Anglican', 'Catholic', 'Lutheran', 'Reformed',
-  'Assemblies of God', 'Church of God', 'Seventh-day Adventist', 'Other',
+  'Non-denominational',
+  'Baptist',
+  'Pentecostal',
+  'Methodist',
+  'Presbyterian',
+  'Anglican',
+  'Catholic',
+  'Lutheran',
+  'Reformed',
+  'Assemblies of God',
+  'Church of God',
+  'Seventh-day Adventist',
+  'Other',
 ];
 
-Widget _label(PulpitColors colors, String text) {
-  return Text(
-    text,
-    style: PulpitFonts.inter(
-      fontSize: 12,
-      fontWeight: FontWeight.w600,
-      color: colors.textSecondary,
-      letterSpacing: 0.5,
-    ),
-  );
-}
+const kOnboardingTranslations = [
+  ('KJV', 'King James Version', 'The classic, and in the public domain'),
+  ('NKJV', 'New King James Version', 'KJV in modern English'),
+  ('NIV', 'New International Version', 'Clear and contemporary'),
+  ('ESV', 'English Standard Version', 'Word for word'),
+  ('NLT', 'New Living Translation', 'Easy to read aloud'),
+  ('AMP', 'Amplified Bible', 'Expanded meanings'),
+];
+
+Color _cream(PulpitColors c) =>
+    c.isDark ? const Color(0xFFF1EBDF) : c.textPrimary;
+Color _ink(PulpitColors c) => c.isDark ? const Color(0xFF17130C) : c.background;
+
+Widget _label(PulpitColors colors, String text) => Padding(
+  padding: const EdgeInsets.only(bottom: 8),
+  child: Text(text, style: PulpitType.eyebrow(colors.textSecondary)),
+);
 
 Widget _textField(
   PulpitColors colors, {
   required TextEditingController controller,
   required String hint,
-  required IconData icon,
-  TextInputType? keyboardType,
+  String? autofill,
+  TextCapitalization capitalization = TextCapitalization.none,
 }) {
   return TextField(
     controller: controller,
-    keyboardType: keyboardType,
-    style: PulpitFonts.inter(fontSize: 15, color: colors.textPrimary),
+    textCapitalization: capitalization,
+    autofillHints: autofill == null ? null : [autofill],
+    textInputAction: TextInputAction.next,
+    style: PulpitFonts.inter(
+      fontSize: 16,
+      fontWeight: FontWeight.w500,
+      color: colors.textPrimary,
+    ),
     decoration: InputDecoration(
-      hintText: hint,
-      hintStyle: PulpitFonts.inter(
-        fontSize: 14,
-        color: colors.textSecondary.withValues(alpha: 0.5),
-      ),
-      prefixIcon: Icon(icon, size: 18, color: colors.textSecondary),
+      hintText: '$hint…',
+      hintStyle: PulpitFonts.inter(fontSize: 16, color: colors.textSecondary),
       filled: true,
       fillColor: colors.card,
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: BorderSide(color: colors.border),
-      ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(14),
         borderSide: BorderSide(color: colors.border),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(14),
-        borderSide: BorderSide(color: colors.accent, width: 1.5),
+        borderSide: BorderSide(color: colors.accent, width: 1.4),
       ),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
     ),
   );
 }
 
-Widget _dropdown<T>(
+Widget _choiceWrap(
   PulpitColors colors, {
-  required T value,
-  required List<T> items,
-  required IconData icon,
-  required ValueChanged<T?> onChanged,
+  required List<String> options,
+  required String selected,
+  required ValueChanged<String> onSelect,
 }) {
-  return DropdownButtonFormField<T>(
-    initialValue: value,
-    decoration: InputDecoration(
-      prefixIcon: Icon(icon, size: 18, color: colors.textSecondary),
-      filled: true,
-      fillColor: colors.card,
-      border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: BorderSide(color: colors.border),
-      ),
-      enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: BorderSide(color: colors.border),
-      ),
-      focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(14),
-        borderSide: BorderSide(color: colors.accent, width: 2),
-      ),
-      contentPadding: const EdgeInsets.symmetric(horizontal: 16),
-    ),
-    dropdownColor: colors.surface,
-    style: PulpitFonts.inter(fontSize: 15, color: colors.textPrimary),
-    icon: Icon(Icons.keyboard_arrow_down_rounded, color: colors.textSecondary),
-    items: items
-        .map((item) => DropdownMenuItem<T>(
-              value: item,
-              child: Text(
-                '$item',
-                style: PulpitFonts.inter(fontSize: 14, color: colors.textPrimary),
+  return Wrap(
+    spacing: 8,
+    runSpacing: 8,
+    children: [
+      for (final o in options)
+        Semantics(
+          button: true,
+          selected: o == selected,
+          child: Material(
+            color: o == selected ? _cream(colors) : colors.card,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(10),
+              side: BorderSide(
+                color: o == selected ? _cream(colors) : colors.border,
               ),
-            ))
-        .toList(),
-    onChanged: onChanged,
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () {
+                HapticFeedback.selectionClick();
+                onSelect(o);
+              },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
+                child: Text(
+                  o,
+                  style: PulpitFonts.inter(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: o == selected ? _ink(colors) : colors.textPrimary,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+    ],
   );
 }
 
-Color _onAccent(Color bg) =>
-    bg.computeLuminance() > 0.4 ? const Color(0xFF1A1A1A) : Colors.white;
-
-Widget _continueBtn(PulpitColors colors,
-    {required String label, required VoidCallback onTap}) {
-  final textColor = _onAccent(colors.accent);
-  return GestureDetector(
-    onTap: onTap,
-    child: Container(
-      height: 54,
-      decoration: BoxDecoration(
-        color: colors.accent,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-              color: colors.accent.withValues(alpha: 0.35),
-              blurRadius: 16,
-              offset: const Offset(0, 6)),
-        ],
-      ),
-      child: Center(
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(label,
-                style: PulpitFonts.inter(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    color: textColor)),
-            const SizedBox(width: 8),
-            Icon(Icons.arrow_forward_rounded, size: 18, color: textColor),
-          ],
+Widget _translationRow(
+  PulpitColors colors, {
+  required String code,
+  required String name,
+  required String note,
+  required bool selected,
+  required VoidCallback onTap,
+}) {
+  return Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: Semantics(
+      button: true,
+      selected: selected,
+      child: Material(
+        color: colors.card,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(
+            color: selected ? colors.accent : colors.border,
+            width: selected ? 1.4 : 1,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () {
+            HapticFeedback.selectionClick();
+            onTap();
+          },
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 14, 14),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 58,
+                  child: Text(
+                    code,
+                    style: PulpitFonts.scripture(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w600,
+                      color: selected ? colors.accent : colors.textPrimary,
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        name,
+                        style: PulpitFonts.inter(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: colors.textPrimary,
+                        ),
+                      ),
+                      Text(note, style: PulpitType.caption(colors)),
+                    ],
+                  ),
+                ),
+                Icon(
+                  selected
+                      ? PhosphorIconsFill.checkCircle
+                      : PhosphorIconsLight.circle,
+                  size: 22,
+                  color: selected ? colors.accent : colors.border,
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     ),
   );
 }
 
-Widget _finishBtn(PulpitColors colors,
-    {required bool saving, required VoidCallback onTap}) {
-  final textColor = _onAccent(colors.accent);
-  return GestureDetector(
-    onTap: saving ? null : onTap,
-    child: Container(
-      height: 54,
-      decoration: BoxDecoration(
-        color: colors.accent,
-        borderRadius: BorderRadius.circular(16),
-        boxShadow: [
-          BoxShadow(
-              color: colors.accent.withValues(alpha: 0.35),
-              blurRadius: 16,
-              offset: const Offset(0, 6)),
-        ],
-      ),
-      child: Center(
-        child: saving
-            ? SizedBox(
-                width: 22,
-                height: 22,
-                child: CircularProgressIndicator(
-                    strokeWidth: 2.5, color: textColor))
-            : Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text("Let's Go",
-                      style: PulpitFonts.inter(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
-                          color: textColor)),
-                  const SizedBox(width: 8),
-                  Icon(Icons.rocket_launch_rounded, size: 18, color: textColor),
-                ],
-              ),
-      ),
+Widget _primaryBtn(
+  PulpitColors colors,
+  String label,
+  VoidCallback onTap, {
+  bool busy = false,
+}) {
+  return FilledButton(
+    style: FilledButton.styleFrom(
+      backgroundColor: _cream(colors),
+      foregroundColor: _ink(colors),
+      disabledBackgroundColor: _cream(colors).withValues(alpha: 0.6),
+      minimumSize: const Size.fromHeight(52),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+      textStyle: PulpitFonts.inter(fontSize: 15, fontWeight: FontWeight.w700),
     ),
-  );
-}
-
-Widget _backBtn(PulpitColors colors, {required VoidCallback onTap}) {
-  return GestureDetector(
-    onTap: onTap,
-    child: Container(
-      width: 54,
-      height: 54,
-      decoration: BoxDecoration(
-        color: colors.card,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: colors.border),
-      ),
-      child: Icon(Icons.arrow_back_rounded,
-          color: colors.textSecondary, size: 20),
-    ),
+    onPressed: busy
+        ? null
+        : () {
+            HapticFeedback.lightImpact();
+            onTap();
+          },
+    child: busy
+        ? SizedBox(
+            width: 20,
+            height: 20,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              color: _ink(colors),
+            ),
+          )
+        : Text(label),
   );
 }

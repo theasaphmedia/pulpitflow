@@ -69,6 +69,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       // Always let splash finish its own animation sequence
       if (isSplash) return null;
 
+      // Preview builds may open sign-in and onboarding directly by URL
+      // so they can be designed; real builds keep the guards below.
+      if (kPulpitPreview && (isAuth || isOnboarding)) return null;
+
       // Projection screen is publicly accessible (projectionist may not have an account)
       if (isProjection) return null;
 

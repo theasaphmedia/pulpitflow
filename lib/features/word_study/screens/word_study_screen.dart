@@ -7,6 +7,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/router/app_router.dart' show kPulpitPreview;
 import '../../../core/theme/app_theme.dart';
+import '../../../data/services/lexicon_service.dart';
 import '../../../data/services/word_study_service.dart';
 import '../../../shared/state/theme_provider.dart';
 import '../../../shared/widgets/brand.dart';
@@ -29,6 +30,15 @@ class _WordStudyScreenState extends ConsumerState<WordStudyScreen> {
   String? _error;
   List<String> _recentSearches = [];
 
+  // Offline lexicon matches, shown at once; the full (AI) study is layered
+  // on when the study service answers.
+  List<LexiconEntry> _matches = const [];
+  int _pick = 0;
+  bool _showLexicon = false;
+  bool _aiPending = false;
+  bool _aiFailed = false;
+  int _searchId = 0;
+
   static const _kRecentKey = 'word_study_recent';
   static const _kMaxRecent = 10;
 
@@ -37,6 +47,7 @@ class _WordStudyScreenState extends ConsumerState<WordStudyScreen> {
     super.initState();
     _searchCtrl = TextEditingController(text: widget.initialWord ?? '');
     _loadRecent();
+    lexiconService.preload();
     if (widget.initialWord != null && widget.initialWord!.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _search());
     }
@@ -64,51 +75,87 @@ class _WordStudyScreenState extends ConsumerState<WordStudyScreen> {
       ..._recentSearches.where((w) => w.toLowerCase() != word.toLowerCase()),
     ].take(_kMaxRecent).toList();
     await prefs.setStringList(_kRecentKey, updated);
-    setState(() => _recentSearches = updated);
+    if (mounted) setState(() => _recentSearches = updated);
   }
 
   Future<void> _search() async {
     final word = _searchCtrl.text.trim();
     if (word.isEmpty) return;
+    final id = ++_searchId;
 
     _focusNode.unfocus();
     setState(() {
       _loading = true;
       _error = null;
       _result = null;
+      _matches = const [];
+      _pick = 0;
+      _showLexicon = false;
+      _aiPending = false;
+      _aiFailed = false;
     });
 
+    // 1. The lexicon in the app: instant, offline, free.
+    var matches = const <LexiconEntry>[];
+    try {
+      matches = await lexiconService.search(word);
+    } catch (e) {
+      debugPrint('Lexicon search failed: $e');
+    }
+    if (!mounted || id != _searchId) return;
+    if (matches.isNotEmpty) {
+      setState(() {
+        _matches = matches;
+        _showLexicon = true;
+        _loading = false;
+        _aiPending = true;
+      });
+      _saveRecent(word);
+    }
+
+    // 2. The full study (definition, significance, pulpit notes), if the
+    // study service can answer. It never replaces the page under the
+    // reader: the lexicon view offers it with a card instead.
     try {
       final result = await wordStudyService.study(word);
-      await _saveRecent(word);
-      if (mounted) {
-        setState(() {
-          _result = result;
-          _loading = false;
-        });
-      }
+      if (!mounted || id != _searchId) return;
+      if (matches.isEmpty) await _saveRecent(word);
+      if (!mounted || id != _searchId) return;
+      setState(() {
+        _result = result;
+        _loading = false;
+        _aiPending = false;
+      });
     } catch (e) {
+      if (!mounted || id != _searchId) return;
       // Design preview builds only: with no backend, show a sample study
       // for "agape" so the result layout can be checked.
-      if (kPulpitPreview && word.toLowerCase() == 'agape' && mounted) {
+      if (kPulpitPreview && word.toLowerCase() == 'agape') {
         setState(() {
           _result = WordStudyResult.fromJson(_kPreviewAgape);
           _loading = false;
+          _aiPending = false;
         });
         return;
       }
-      if (mounted) {
-        setState(() {
-          _error = _friendlyError(e);
-          _loading = false;
-        });
-      }
+      setState(() {
+        _loading = false;
+        _aiPending = false;
+        _aiFailed = true;
+        if (matches.isEmpty) _error = _friendlyError(e);
+      });
     }
   }
 
   /// Plain words for the pastor; never a raw exception or server address.
   static String _friendlyError(Object e) {
     final raw = e.toString();
+    // Edge Function errors arrive as FunctionException(status: …,
+    // details: {error: <plain message>}, …): show only the plain message.
+    final served = RegExp(r'error:\s*([^}]+)\}').firstMatch(raw);
+    if (raw.startsWith('FunctionException') && served != null) {
+      return served.group(1)!.trim();
+    }
     final offline = RegExp(
       r'fetch|socket|network|connection|timed? ?out|uri=|host',
       caseSensitive: false,
@@ -135,7 +182,11 @@ class _WordStudyScreenState extends ConsumerState<WordStudyScreen> {
             Expanded(
               child: ListView(
                 // A fresh list per view, so each opens at the top.
-                key: ValueKey(_result?.word ?? (_error != null ? '!' : '')),
+                key: ValueKey(
+                  _showLexicon && _matches.isNotEmpty
+                      ? 'lex-${_matches[_pick].id}'
+                      : 'study-${_result?.word}-${_error != null}',
+                ),
                 physics: const AlwaysScrollableScrollPhysics(
                   parent: BouncingScrollPhysics(),
                 ),
@@ -143,7 +194,10 @@ class _WordStudyScreenState extends ConsumerState<WordStudyScreen> {
                     ScrollViewKeyboardDismissBehavior.onDrag,
                 padding: const EdgeInsets.fromLTRB(20, 4, 20, 48),
                 children: [
-                  if (_result == null && !_loading && _error == null) ...[
+                  if (_result == null &&
+                      _matches.isEmpty &&
+                      !_loading &&
+                      _error == null) ...[
                     Text.rich(
                       TextSpan(
                         children: [
@@ -158,7 +212,7 @@ class _WordStudyScreenState extends ConsumerState<WordStudyScreen> {
                     ),
                     const SizedBox(height: 10),
                     Text(
-                      'Type a word or phrase to see the Hebrew or Greek behind it: the root, what it meant then, and how to preach it now.',
+                      'Type an English word, a Hebrew or Greek word, or a Strong’s number. The lexicon answers at once, even offline.',
                       style: PulpitType.label(colors),
                     ),
                     const SizedBox(height: 18),
@@ -167,6 +221,9 @@ class _WordStudyScreenState extends ConsumerState<WordStudyScreen> {
                   const SizedBox(height: 22),
                   if (_loading)
                     _buildLoading(colors)
+                  else if (_matches.isNotEmpty &&
+                      (_showLexicon || _result == null))
+                    ..._buildLexicon(colors, palette)
                   else if (_error != null)
                     _buildError(colors)
                   else if (_result != null)
@@ -207,7 +264,7 @@ class _WordStudyScreenState extends ConsumerState<WordStudyScreen> {
               style: PulpitType.eyebrow(colors.textSecondary),
             ),
           ),
-          if (_result != null) ...[
+          if (_result != null || _matches.isNotEmpty) ...[
             IconButton(
               tooltip: 'New study',
               onPressed: _reset,
@@ -239,9 +296,14 @@ class _WordStudyScreenState extends ConsumerState<WordStudyScreen> {
   void _reset() {
     HapticFeedback.selectionClick();
     _searchCtrl.clear();
+    _searchId++;
     setState(() {
       _result = null;
       _error = null;
+      _matches = const [];
+      _showLexicon = false;
+      _aiPending = false;
+      _aiFailed = false;
     });
     _focusNode.requestFocus();
   }
@@ -781,7 +843,350 @@ class _WordStudyScreenState extends ConsumerState<WordStudyScreen> {
             ],
           ),
         ),
+      if (_matches.isNotEmpty)
+        _section(
+          colors,
+          'In the lexicon',
+          Column(
+            children: [
+              for (var i = 0; i < _matches.length && i < 4; i++)
+                _matchRow(colors, i),
+            ],
+          ),
+        ),
     ];
+  }
+
+  // ── Lexicon entry ────────────────────────────────────────────────────────
+
+  List<Widget> _buildLexicon(PulpitColors colors, PulpitPalette palette) {
+    final e = _matches[_pick];
+    final glow = LivingLight.tones(palette).glow;
+    final meta = [
+      e.language,
+      e.strongs,
+      if (e.partOfSpeech.isNotEmpty) e.partOfSpeech,
+    ].join(' · ').toUpperCase();
+    final lemma = e.lemma.split(',').first.trim();
+
+    return [
+      LivingLight(
+        palette: palette,
+        radius: 16,
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(meta, style: PulpitType.eyebrow(LivingLight.inkSoft)),
+            const SizedBox(height: 10),
+            Text(
+              lemma,
+              style: PulpitFonts.scripture(
+                fontSize: 46,
+                height: 1.15,
+                color: LivingLight.ink,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              e.transliteration,
+              style: PulpitFonts.scripture(
+                fontSize: 18,
+                fontStyle: FontStyle.italic,
+                color: glow,
+              ),
+            ),
+            const SizedBox(height: 16),
+            Container(
+              height: 1,
+              color: LivingLight.ink.withValues(alpha: 0.15),
+            ),
+            const SizedBox(height: 14),
+            Text('IN A WORD', style: PulpitType.eyebrow(LivingLight.inkSoft)),
+            const SizedBox(height: 6),
+            Text(
+              _sentence(e.gloss),
+              style: PulpitFonts.scripture(
+                fontSize: 21,
+                height: 1.35,
+                color: LivingLight.ink,
+              ),
+            ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 14),
+      _fullStudyCard(colors),
+      const SizedBox(height: 28),
+      _section(colors, 'The lexicon entry', _definition(colors, e)),
+      if (_matches.length > 1)
+        _section(
+          colors,
+          'Other matches',
+          Column(
+            children: [
+              for (var i = 0; i < _matches.length; i++)
+                if (i != _pick) _matchRow(colors, i),
+            ],
+          ),
+        ),
+      Text(
+        '${LexiconService.credit} Works offline.',
+        style: PulpitType.caption(colors),
+      ),
+    ];
+  }
+
+  static String _sentence(String gloss) {
+    final g = gloss.trim();
+    if (g.isEmpty) return g;
+    return g[0].toUpperCase() + g.substring(1);
+  }
+
+  /// The study-service state, under the lexicon hero.
+  Widget _fullStudyCard(PulpitColors colors) {
+    if (_result != null) {
+      return Material(
+        color: colors.card,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: colors.accent.withValues(alpha: 0.5)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () {
+            HapticFeedback.selectionClick();
+            setState(() => _showLexicon = false);
+          },
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+            child: Row(
+              children: [
+                Icon(
+                  PhosphorIconsLight.sparkle,
+                  size: 22,
+                  color: colors.accent,
+                ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Your full study is ready',
+                        style: PulpitFonts.inter(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: colors.textPrimary,
+                        ),
+                      ),
+                      Text(
+                        'Why it matters, where it appears, and a line for the pulpit.',
+                        style: PulpitType.caption(colors),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(
+                  PhosphorIconsLight.caretRight,
+                  size: 16,
+                  color: colors.textSecondary,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+    final pending = _aiPending;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: colors.border),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: 22,
+            height: 22,
+            child: pending
+                ? Padding(
+                    padding: const EdgeInsets.all(3),
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: colors.accent,
+                    ),
+                  )
+                : Icon(
+                    PhosphorIconsLight.bookOpenText,
+                    size: 22,
+                    color: colors.textSecondary,
+                  ),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                pending
+                    ? 'Preparing the full study: why it matters and what to preach…'
+                    : _aiFailed
+                    ? 'The full study isn’t available right now. This entry comes '
+                          'from the lexicon in the app, so it always works, even offline.'
+                    : '',
+                style: PulpitType.label(colors),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  static final _outline = RegExp(
+    r'^(\d+[a-z]?\d*[a-z]?\)|\d+\.|\([a-z]\)|[IVX]+\.)\s*',
+  );
+  static final _hasScript = RegExp(
+    r'[\u0370-\u03FF\u1F00-\u1FFF\u0590-\u05FF]',
+  );
+
+  /// Lexicon text with its numbered outline (1, 1a, 1a1) indented.
+  Widget _definition(PulpitColors colors, LexiconEntry e) {
+    final lines = e.definition
+        .split('\n')
+        .map((l) => l.trim())
+        .where((l) => l.isNotEmpty)
+        .toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final line in lines)
+          Builder(
+            builder: (_) {
+              final m = _outline.firstMatch(line);
+              final marker = m?.group(1) ?? '';
+              final depth = m == null
+                  ? 0
+                  : marker.startsWith('(')
+                  ? 1
+                  : marker.endsWith('.')
+                  ? 0
+                  : (marker.length - 2).clamp(0, 3);
+              final body = m == null ? line : line.substring(m.end);
+              final startsInScript =
+                  line.isNotEmpty && _hasScript.hasMatch(line[0]);
+              return Padding(
+                padding: EdgeInsets.only(left: depth * 14.0, bottom: 6),
+                child: Text.rich(
+                  TextSpan(
+                    children: [
+                      if (m != null)
+                        TextSpan(
+                          text:
+                              '${marker.replaceAll(')', '').replaceAll('(', '')}  ',
+                          style: PulpitFonts.inter(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                            color: colors.accent,
+                          ),
+                        ),
+                      TextSpan(
+                        text: body,
+                        style: startsInScript
+                            ? PulpitFonts.scripture(
+                                fontSize: 17,
+                                color: colors.textPrimary,
+                              )
+                            : null,
+                      ),
+                    ],
+                  ),
+                  style: PulpitFonts.inter(
+                    fontSize: 15,
+                    height: 1.55,
+                    color: depth == 0
+                        ? colors.textPrimary
+                        : colors.textSecondary,
+                  ),
+                ),
+              );
+            },
+          ),
+      ],
+    );
+  }
+
+  Widget _matchRow(PulpitColors colors, int i) {
+    final e = _matches[i];
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+          side: BorderSide(color: colors.border),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () {
+            HapticFeedback.selectionClick();
+            setState(() {
+              _pick = i;
+              _showLexicon = true;
+            });
+          },
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 96,
+                  child: Text(
+                    e.lemma.split(',').first.trim(),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: PulpitFonts.scripture(
+                      fontSize: 20,
+                      color: colors.textPrimary,
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        e.transliteration,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: PulpitFonts.scripture(
+                          fontSize: 15,
+                          fontStyle: FontStyle.italic,
+                          color: colors.accent,
+                        ),
+                      ),
+                      Text(
+                        e.gloss,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: PulpitType.caption(colors),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  '${e.language.substring(0, 3).toUpperCase()} ${e.strongs}',
+                  style: PulpitType.eyebrow(colors.textSecondary),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _section(PulpitColors colors, String title, Widget child) {
@@ -808,7 +1213,16 @@ class _WordStudyScreenState extends ConsumerState<WordStudyScreen> {
   );
 
   void _copyResult() {
-    if (_result == null) return;
+    if (_showLexicon && _matches.isNotEmpty || _result == null) {
+      if (_matches.isEmpty) return;
+      final e = _matches[_pick];
+      _copyText(
+        'WORD STUDY: ${e.gloss.toUpperCase()}\n'
+        '${e.lemma} (${e.transliteration}) · ${e.language} · ${e.strongs}\n\n'
+        '${e.definition}\n\n${LexiconService.credit}',
+      );
+      return;
+    }
     final r = _result!;
     final text =
         '''
@@ -833,6 +1247,10 @@ ${r.keyUsages.map((u) => '• $u').join('\n')}
 RELATED WORDS
 ${r.relatedWords.join(', ')}
 ''';
+    _copyText(text);
+  }
+
+  void _copyText(String text) {
     Clipboard.setData(ClipboardData(text: text));
     final colors = PulpitColors.of(ref.read(themeProvider));
     ScaffoldMessenger.of(context).showSnackBar(

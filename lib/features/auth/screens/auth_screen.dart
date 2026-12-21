@@ -3,11 +3,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:go_router/go_router.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/state/theme_provider.dart';
 import '../../../shared/state/auth_provider.dart';
+import '../../../shared/widgets/brand.dart';
 
 class AuthScreen extends ConsumerStatefulWidget {
   const AuthScreen({super.key});
@@ -65,341 +67,321 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
       return _buildConfirmationScreen(colors);
     }
 
+    final palette = ref.watch(themeProvider).palette;
+    final cream = colors.isDark ? const Color(0xFFF1EBDF) : colors.textPrimary;
+    final ink = colors.isDark ? const Color(0xFF17130C) : colors.background;
+    final busy = authState.isLoading;
+
     return Scaffold(
       backgroundColor: colors.background,
       body: SafeArea(
-        child: SingleChildScrollView(
-          physics: const AlwaysScrollableScrollPhysics(
-            parent: BouncingScrollPhysics(),
-          ),
-          padding: const EdgeInsets.fromLTRB(28, 40, 28, 28),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        child: AutofillGroup(
+          child: ListView(
+            keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 32),
             children: [
-              // Logo
               Row(
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(
-                      color: colors.accent.withValues(alpha: 0.15),
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    child: Icon(
-                      Icons.mic_rounded,
-                      color: colors.accent,
-                      size: 28,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
+                  FlameMark(size: 24, palette: palette),
+                  const SizedBox(width: 10),
                   Text(
                     'PulpitFlow',
-                    style: PulpitFonts.cormorantGaramond(
-                      fontSize: 28,
+                    style: PulpitFonts.display(
+                      fontSize: 18,
                       fontWeight: FontWeight.w700,
-                      color: colors.accent,
+                      color: colors.textPrimary,
                     ),
                   ),
                 ],
-              ).animate().fadeIn(duration: 500.ms).slideY(begin: -0.1, end: 0),
-
-              const SizedBox(height: 48),
-
-              // Title
+              ).animate().fadeIn(duration: 400.ms),
+              const SizedBox(height: 40),
               Text(
-                _isSignUp ? 'Create account' : 'Welcome back',
-                style: PulpitFonts.cormorantGaramond(
-                  fontSize: 36,
-                  fontWeight: FontWeight.w700,
-                  color: colors.textPrimary,
+                _isSignUp ? 'CREATE YOUR ACCOUNT' : 'SIGN IN',
+                style: PulpitType.eyebrow(colors.accent),
+              ),
+              const SizedBox(height: 8),
+              Text.rich(
+                TextSpan(
+                  children: [
+                    TextSpan(
+                      text: _isSignUp
+                          ? 'Begin your\n'
+                          : 'Welcome back\nto your ',
+                    ),
+                    TextSpan(
+                      text: 'study',
+                      style: PulpitType.accentItalic(colors, size: 38),
+                    ),
+                  ],
                 ),
-              ).animate().fadeIn(duration: 400.ms, delay: 100.ms),
-              const SizedBox(height: 6),
+                style: PulpitType.headline(colors, size: 38),
+              ).animate().fadeIn(duration: 400.ms, delay: 80.ms),
+              const SizedBox(height: 10),
               Text(
                 _isSignUp
-                    ? 'Start your preaching journey'
-                    : 'Sign in to your sermons',
-                style: PulpitFonts.inter(
-                  fontSize: 15,
-                  color: colors.textSecondary,
-                ),
-              ).animate().fadeIn(duration: 400.ms, delay: 150.ms),
+                    ? 'Your sermons, highlights and notes, kept safe and on '
+                          'every device.'
+                    : 'Your sermons are waiting where you left them.',
+                style: PulpitType.label(colors),
+              ),
+              const SizedBox(height: 28),
 
-              const SizedBox(height: 36),
-
-              // Error message
-              if (_errorMessage != null)
-                Container(
-                      margin: const EdgeInsets.only(bottom: 16),
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: colors.error.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: colors.error.withValues(alpha: 0.3),
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.error_outline_rounded,
-                            color: colors.error,
-                            size: 16,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              _errorMessage!,
-                              style: PulpitFonts.inter(
-                                fontSize: 13,
-                                color: colors.error,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    )
-                    .animate()
-                    .fadeIn(duration: 300.ms)
-                    .slideY(begin: -0.1, end: 0),
-
-              // Name field (sign up only)
               if (_isSignUp) ...[
+                _fieldLabel(colors, 'YOUR NAME'),
                 _buildTextField(
                   controller: _nameController,
-                  label: 'Full Name',
                   hint: 'Solomon Stephen',
-                  icon: Icons.person_outline_rounded,
                   colors: colors,
-                ).animate().fadeIn(duration: 300.ms),
-                const SizedBox(height: 14),
+                  autofill: AutofillHints.name,
+                  capitalization: TextCapitalization.words,
+                ),
+                const SizedBox(height: 18),
               ],
-
-              // Email field
+              _fieldLabel(colors, 'EMAIL'),
               _buildTextField(
                 controller: _emailController,
-                label: 'Email',
-                hint: 'you@example.com',
-                icon: Icons.email_outlined,
+                hint: 'you@yourchurch.org',
                 colors: colors,
                 keyboardType: TextInputType.emailAddress,
-              ).animate().fadeIn(duration: 400.ms, delay: 200.ms),
-              const SizedBox(height: 14),
-
-              // Password field
+                autofill: AutofillHints.email,
+              ),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  Expanded(child: _fieldLabel(colors, 'PASSWORD')),
+                  if (!_isSignUp)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(6),
+                        onTap: () {
+                          HapticFeedback.lightImpact();
+                          _showForgotPassword(colors);
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 2,
+                          ),
+                          child: Text(
+                            'Forgot it?',
+                            style: PulpitFonts.inter(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: colors.accent,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
               _buildTextField(
                 controller: _passwordController,
-                label: 'Password',
-                hint: '••••••••',
-                icon: Icons.lock_outline_rounded,
+                hint: _isSignUp ? 'At least 6 characters' : 'Your password',
                 colors: colors,
                 obscureText: _obscurePassword,
-                suffix: GestureDetector(
-                  onTap: () {
+                autofill: _isSignUp
+                    ? AutofillHints.newPassword
+                    : AutofillHints.password,
+                onSubmitted: (_) => busy ? null : _handleEmailAuth(),
+                suffix: IconButton(
+                  tooltip: _obscurePassword ? 'Show password' : 'Hide password',
+                  onPressed: () {
                     HapticFeedback.selectionClick();
                     setState(() => _obscurePassword = !_obscurePassword);
                   },
-                  child: Icon(
+                  icon: Icon(
                     _obscurePassword
-                        ? Icons.visibility_outlined
-                        : Icons.visibility_off_outlined,
+                        ? PhosphorIconsLight.eye
+                        : PhosphorIconsLight.eyeSlash,
                     color: colors.textSecondary,
-                    size: 18,
+                    size: 20,
                   ),
                 ),
-              ).animate().fadeIn(duration: 400.ms, delay: 250.ms),
+              ),
 
-              // Forgot password — only on sign-in tab
-              if (!_isSignUp)
-                Align(
-                  alignment: Alignment.centerRight,
-                  child: TextButton(
-                    onPressed: () {
-                      HapticFeedback.lightImpact();
-                      _showForgotPassword(colors);
-                    },
-                    style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 4,
-                        vertical: 8,
-                      ),
-                    ),
-                    child: Text(
-                      'Forgot password?',
-                      style: PulpitFonts.inter(
-                        fontSize: 13,
-                        color: colors.accent,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                ).animate().fadeIn(duration: 400.ms, delay: 275.ms)
-              else
-                const SizedBox(height: 28),
-
-              if (_isSignUp) const SizedBox(height: 0),
-
-              // Sign in / Sign up button
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  onPressed: authState.isLoading ? null : _handleEmailAuth,
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: colors.accent,
-                    foregroundColor: colors.background,
-                    padding: const EdgeInsets.symmetric(vertical: 15),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                    elevation: 0,
-                  ),
-                  child: authState.isLoading
-                      ? SizedBox(
-                          height: 20,
-                          width: 20,
-                          child: CircularProgressIndicator(
-                            color: colors.background,
-                            strokeWidth: 2,
-                          ),
-                        )
-                      : Text(
-                          _isSignUp ? 'Create Account' : 'Sign In',
-                          style: PulpitFonts.inter(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
+              if (_errorMessage != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 14),
+                  child: Semantics(
+                    liveRegion: true,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(top: 1),
+                          child: Icon(
+                            PhosphorIconsLight.warningCircle,
+                            color: colors.error,
+                            size: 18,
                           ),
                         ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            _errorMessage!,
+                            style: PulpitFonts.inter(
+                              fontSize: 14,
+                              height: 1.4,
+                              color: colors.error,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ).animate().fadeIn(duration: 250.ms),
+
+              const SizedBox(height: 24),
+              FilledButton(
+                onPressed: busy ? null : _handleEmailAuth,
+                style: FilledButton.styleFrom(
+                  backgroundColor: cream,
+                  foregroundColor: ink,
+                  disabledBackgroundColor: cream.withValues(alpha: 0.6),
+                  minimumSize: const Size.fromHeight(52),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  textStyle: PulpitFonts.inter(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
-              ).animate().fadeIn(duration: 400.ms, delay: 300.ms),
-
-              const SizedBox(height: 20),
-
-              // Divider
-              Row(
-                children: [
-                  Expanded(child: Divider(color: colors.border)),
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    child: Text(
-                      'or',
-                      style: PulpitFonts.inter(
-                        fontSize: 13,
-                        color: colors.textSecondary,
-                      ),
-                    ),
-                  ),
-                  Expanded(child: Divider(color: colors.border)),
-                ],
-              ).animate().fadeIn(duration: 400.ms, delay: 350.ms),
-
-              const SizedBox(height: 20),
-
-              // Google sign in button
-              SizedBox(
-                width: double.infinity,
-                child: OutlinedButton(
-                  onPressed: authState.isLoading ? null : _handleGoogleSignIn,
-                  style: OutlinedButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    side: BorderSide(color: colors.border, width: 1.5),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Image.asset(
-                        'assets/google_logo.png',
+                child: busy
+                    ? SizedBox(
                         height: 20,
                         width: 20,
-                        errorBuilder: (_, _, _) => Icon(
-                          Icons.g_mobiledata_rounded,
-                          color: colors.accent,
-                          size: 22,
+                        child: CircularProgressIndicator(
+                          color: ink,
+                          strokeWidth: 2,
                         ),
-                      ),
-                      const SizedBox(width: 10),
-                      Text(
-                        'Continue with Google',
-                        style: PulpitFonts.inter(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          color: colors.textPrimary,
-                        ),
-                      ),
-                    ],
+                      )
+                    : Text(_isSignUp ? 'Create Account' : 'Sign In'),
+              ),
+              const SizedBox(height: 10),
+              OutlinedButton(
+                onPressed: busy ? null : _handleGoogleSignIn,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: colors.textPrimary,
+                  minimumSize: const Size.fromHeight(52),
+                  side: BorderSide(color: colors.border),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  textStyle: PulpitFonts.inter(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
                   ),
                 ),
-              ).animate().fadeIn(duration: 400.ms, delay: 400.ms),
-
-              const SizedBox(height: 32),
-
-              // Toggle sign in / sign up
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Image.asset(
+                      'assets/google_logo.png',
+                      height: 18,
+                      width: 18,
+                      errorBuilder: (_, _, _) => Icon(
+                        PhosphorIconsLight.googleLogo,
+                        color: colors.textPrimary,
+                        size: 18,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    const Text('Continue with Google'),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 22),
               Center(
-                child: GestureDetector(
-                  onTap: () {
+                child: TextButton(
+                  onPressed: () {
                     HapticFeedback.selectionClick();
                     setState(() {
                       _isSignUp = !_isSignUp;
                       _errorMessage = null;
                     });
                   },
-                  child: RichText(
-                    text: TextSpan(
-                      style: PulpitFonts.inter(
-                        fontSize: 14,
-                        color: colors.textSecondary,
-                      ),
+                  child: Text.rich(
+                    TextSpan(
                       children: [
                         TextSpan(
                           text: _isSignUp
-                              ? 'Already have an account? '
-                              : "Don't have an account? ",
+                              ? 'Already have an account?  '
+                              : 'New to PulpitFlow?  ',
                         ),
                         TextSpan(
-                          text: _isSignUp ? 'Sign In' : 'Sign Up',
+                          text: _isSignUp ? 'Sign In' : 'Create an Account',
                           style: PulpitFonts.inter(
                             fontSize: 14,
                             fontWeight: FontWeight.w700,
-                            color: colors.accent,
+                            color: colors.textPrimary,
                           ),
+                        ),
+                      ],
+                    ),
+                    style: PulpitFonts.inter(
+                      fontSize: 14,
+                      color: colors.textSecondary,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 28),
+              // A projectionist may have no account at all: their way in.
+              Material(
+                color: Colors.transparent,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  side: BorderSide(color: colors.border),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: () {
+                    HapticFeedback.lightImpact();
+                    context.push('/projection');
+                  },
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+                    child: Row(
+                      children: [
+                        Icon(
+                          PhosphorIconsLight.projectorScreen,
+                          size: 22,
+                          color: colors.accent,
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'On the media desk?',
+                                style: PulpitFonts.inter(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                  color: colors.textPrimary,
+                                ),
+                              ),
+                              Text(
+                                'Connect a screen with the preacher’s code. '
+                                'No account needed.',
+                                style: PulpitType.caption(colors),
+                              ),
+                            ],
+                          ),
+                        ),
+                        Icon(
+                          PhosphorIconsLight.caretRight,
+                          size: 16,
+                          color: colors.textSecondary,
                         ),
                       ],
                     ),
                   ),
                 ),
-              ).animate().fadeIn(duration: 400.ms, delay: 450.ms),
-
-              const SizedBox(height: 16),
-
-              // Projection was a fully built, fully working feature
-              // (Supabase Realtime broadcast/join, code generation, the
-              // whole path) with zero way to actually reach it — '/projection'
-              // is intentionally public (no-account) in the router redirect
-              // logic, per the comment there ("projectionist may not have an
-              // account"), but nothing in the UI ever linked to it. Same
-              // dead-route shape as VOTD history and PulpitEmptyState before
-              // they were wired in. This is the natural home for it: a
-              // projectionist opening the app with no account at all lands
-              // here first.
-              Center(
-                child: TextButton(
-                  onPressed: () {
-                    HapticFeedback.lightImpact();
-                    context.push('/projection');
-                  },
-                  child: Text(
-                    'Connecting a screen? Enter the code here',
-                    style: PulpitFonts.inter(
-                      fontSize: 13,
-                      color: colors.textSecondary,
-                      decoration: TextDecoration.underline,
-                      decorationColor: colors.textSecondary,
-                    ),
-                  ),
-                ),
-              ).animate().fadeIn(duration: 400.ms, delay: 500.ms),
+              ),
             ],
           ),
         ),
@@ -407,55 +389,62 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
     );
   }
 
+  Widget _fieldLabel(PulpitColors colors, String text) => Padding(
+    padding: const EdgeInsets.only(bottom: 8),
+    child: Text(text, style: PulpitType.eyebrow(colors.textSecondary)),
+  );
+
   Widget _buildTextField({
     required TextEditingController controller,
-    required String label,
     required String hint,
-    required IconData icon,
     required PulpitColors colors,
     TextInputType keyboardType = TextInputType.text,
     bool obscureText = false,
+    String? autofill,
+    TextCapitalization capitalization = TextCapitalization.none,
+    ValueChanged<String>? onSubmitted,
     Widget? suffix,
   }) {
+    final isEmail = keyboardType == TextInputType.emailAddress;
     return TextField(
       controller: controller,
       keyboardType: keyboardType,
       obscureText: obscureText,
-      style: PulpitFonts.inter(color: colors.textPrimary, fontSize: 15),
+      autocorrect: !(isEmail || obscureText),
+      enableSuggestions: !(isEmail || obscureText),
+      textCapitalization: capitalization,
+      autofillHints: autofill == null ? null : [autofill],
+      textInputAction: onSubmitted != null
+          ? TextInputAction.done
+          : TextInputAction.next,
+      onSubmitted: onSubmitted,
+      style: PulpitFonts.inter(
+        color: colors.textPrimary,
+        fontSize: 16,
+        fontWeight: FontWeight.w500,
+      ),
       decoration: InputDecoration(
-        labelText: label,
-        hintText: hint,
-        prefixIcon: Icon(icon, color: colors.textSecondary, size: 20),
-        suffixIcon: suffix != null
-            ? Padding(padding: const EdgeInsets.only(right: 12), child: suffix)
-            : null,
+        hintText: '$hint…',
+        hintStyle: PulpitFonts.inter(color: colors.textSecondary, fontSize: 16),
+        suffixIcon: suffix,
         filled: true,
         fillColor: colors.card,
-        labelStyle: PulpitFonts.inter(
-          color: colors.textSecondary,
-          fontSize: 14,
-        ),
-        hintStyle: PulpitFonts.inter(
-          color: colors.textSecondary.withValues(alpha: 0.5),
-        ),
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: colors.border),
-        ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide(color: colors.border),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
-          borderSide: BorderSide(color: colors.accent, width: 1.5),
+          borderSide: BorderSide(color: colors.accent, width: 1.4),
         ),
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 16,
-          vertical: 14,
+          vertical: 16,
         ),
       ),
-      onChanged: (_) => setState(() => _errorMessage = null),
+      onChanged: (_) {
+        if (_errorMessage != null) setState(() => _errorMessage = null);
+      },
     );
   }
 
@@ -548,11 +537,7 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
               const SizedBox(height: 32),
               Text(
                 'Check your email',
-                style: PulpitFonts.cormorantGaramond(
-                  fontSize: 32,
-                  fontWeight: FontWeight.w700,
-                  color: colors.textPrimary,
-                ),
+                style: PulpitType.headline(colors, size: 32),
                 textAlign: TextAlign.center,
               ),
               const SizedBox(height: 16),
@@ -578,11 +563,15 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                     });
                   },
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: colors.accent,
-                    foregroundColor: colors.background,
+                    backgroundColor: colors.isDark
+                        ? const Color(0xFFF1EBDF)
+                        : colors.textPrimary,
+                    foregroundColor: colors.isDark
+                        ? const Color(0xFF17130C)
+                        : colors.background,
                     padding: const EdgeInsets.symmetric(vertical: 15),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(12),
                     ),
                     elevation: 0,
                   ),
@@ -667,148 +656,149 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
               // below opens the keyboard immediately, and on a small
               // device this content doesn't reliably fit in what's left.
               child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // Handle
-                Center(
-                  child: Container(
-                    width: 40,
-                    height: 4,
-                    margin: const EdgeInsets.only(bottom: 20),
-                    decoration: BoxDecoration(
-                      color: colors.border,
-                      borderRadius: BorderRadius.circular(2),
-                    ),
-                  ),
-                ),
-                Text(
-                  'Reset Password',
-                  style: PulpitFonts.cormorantGaramond(
-                    fontSize: 26,
-                    fontWeight: FontWeight.w700,
-                    color: colors.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  "Enter your email and we'll send you a reset link.",
-                  style: PulpitFonts.inter(
-                    fontSize: 14,
-                    color: colors.textSecondary,
-                    height: 1.5,
-                  ),
-                ),
-                const SizedBox(height: 24),
-                if (_resetSent)
-                  Container(
-                    padding: const EdgeInsets.all(16),
-                    decoration: BoxDecoration(
-                      color: colors.success.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(
-                        color: colors.success.withValues(alpha: 0.3),
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Handle
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      margin: const EdgeInsets.only(bottom: 20),
+                      decoration: BoxDecoration(
+                        color: colors.border,
+                        borderRadius: BorderRadius.circular(2),
                       ),
                     ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.check_circle_rounded,
-                          color: colors.success,
-                          size: 20,
+                  ),
+                  Text(
+                    'Reset Password',
+                    style: PulpitType.headline(colors, size: 28),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    "Enter your email and we'll send you a reset link.",
+                    style: PulpitFonts.inter(
+                      fontSize: 14,
+                      color: colors.textSecondary,
+                      height: 1.5,
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  if (_resetSent)
+                    Container(
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: colors.success.withValues(alpha: 0.1),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: colors.success.withValues(alpha: 0.3),
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Text(
-                            'Reset link sent! Check your inbox.',
-                            style: PulpitFonts.inter(
-                              fontSize: 14,
-                              color: colors.success,
-                              fontWeight: FontWeight.w500,
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.check_circle_rounded,
+                            color: colors.success,
+                            size: 20,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              'Reset link sent! Check your inbox.',
+                              style: PulpitFonts.inter(
+                                fontSize: 14,
+                                color: colors.success,
+                                fontWeight: FontWeight.w500,
+                              ),
                             ),
                           ),
+                        ],
+                      ),
+                    )
+                  else ...[
+                    TextField(
+                      controller: resetEmailCtrl,
+                      keyboardType: TextInputType.emailAddress,
+                      autofocus: true,
+                      style: PulpitFonts.inter(
+                        fontSize: 15,
+                        color: colors.textPrimary,
+                      ),
+                      decoration: InputDecoration(
+                        hintText: 'your@email.com',
+                        prefixIcon: Icon(
+                          Icons.email_outlined,
+                          size: 18,
+                          color: colors.accent,
                         ),
-                      ],
-                    ),
-                  )
-                else ...[
-                  TextField(
-                    controller: resetEmailCtrl,
-                    keyboardType: TextInputType.emailAddress,
-                    autofocus: true,
-                    style: PulpitFonts.inter(
-                      fontSize: 15,
-                      color: colors.textPrimary,
-                    ),
-                    decoration: InputDecoration(
-                      hintText: 'your@email.com',
-                      prefixIcon: Icon(
-                        Icons.email_outlined,
-                        size: 18,
-                        color: colors.accent,
-                      ),
-                      hintStyle: PulpitFonts.inter(
-                        fontSize: 14,
-                        color: colors.textSecondary.withValues(alpha: 0.5),
-                      ),
-                      filled: true,
-                      fillColor: colors.card,
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        borderSide: BorderSide(color: colors.border),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        borderSide: BorderSide(color: colors.border),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        borderSide: BorderSide(color: colors.accent, width: 2),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 52,
-                    child: ElevatedButton(
-                      onPressed: () async {
-                        final email = resetEmailCtrl.text.trim();
-                        if (email.isEmpty) return;
-                        HapticFeedback.mediumImpact();
-                        try {
-                          await Supabase.instance.client.auth
-                              .resetPasswordForEmail(email);
-                          setSheet(() {});
-                          setState(() => _resetSent = true);
-                        } catch (e) {
-                          // Still show success — don't reveal if email exists
-                          setSheet(() {});
-                          setState(() => _resetSent = true);
-                        }
-                      },
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: colors.accent,
-                        foregroundColor: colors.accent.computeLuminance() > 0.4
-                            ? const Color(0xFF1A1A1A)
-                            : Colors.white,
-                        shape: RoundedRectangleBorder(
+                        hintStyle: PulpitFonts.inter(
+                          fontSize: 14,
+                          color: colors.textSecondary.withValues(alpha: 0.5),
+                        ),
+                        filled: true,
+                        fillColor: colors.card,
+                        border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(14),
+                          borderSide: BorderSide(color: colors.border),
                         ),
-                        elevation: 0,
-                      ),
-                      child: Text(
-                        'Send Reset Link',
-                        style: PulpitFonts.inter(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w700,
+                        enabledBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: BorderSide(color: colors.border),
+                        ),
+                        focusedBorder: OutlineInputBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          borderSide: BorderSide(
+                            color: colors.accent,
+                            width: 2,
+                          ),
                         ),
                       ),
                     ),
-                  ),
+                    const SizedBox(height: 20),
+                    SizedBox(
+                      width: double.infinity,
+                      height: 52,
+                      child: ElevatedButton(
+                        onPressed: () async {
+                          final email = resetEmailCtrl.text.trim();
+                          if (email.isEmpty) return;
+                          HapticFeedback.mediumImpact();
+                          try {
+                            await Supabase.instance.client.auth
+                                .resetPasswordForEmail(email);
+                            setSheet(() {});
+                            setState(() => _resetSent = true);
+                          } catch (e) {
+                            // Still show success — don't reveal if email exists
+                            setSheet(() {});
+                            setState(() => _resetSent = true);
+                          }
+                        },
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: colors.isDark
+                              ? const Color(0xFFF1EBDF)
+                              : colors.textPrimary,
+                          foregroundColor: colors.isDark
+                              ? const Color(0xFF17130C)
+                              : colors.background,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                          elevation: 0,
+                        ),
+                        child: Text(
+                          'Send Reset Link',
+                          style: PulpitFonts.inter(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 8),
                 ],
-                const SizedBox(height: 8),
-              ],
               ),
             ),
           ),
