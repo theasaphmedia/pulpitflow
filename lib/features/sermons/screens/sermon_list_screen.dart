@@ -306,7 +306,7 @@ class _SermonListScreenState extends ConsumerState<SermonListScreen> {
 
   Widget _buildSearchBar(PulpitColors colors) {
     return Container(
-      margin: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      margin: const EdgeInsets.fromLTRB(20, 0, 20, 8),
       decoration: BoxDecoration(
         color: colors.card,
         borderRadius: BorderRadius.circular(14),
@@ -965,7 +965,7 @@ class _UpNextBlock extends StatelessWidget {
       '${sermon.scriptureCount} scripture${sermon.scriptureCount == 1 ? '' : 's'}',
     ].join(' · ');
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: t.block,
         borderRadius: BorderRadius.circular(14),

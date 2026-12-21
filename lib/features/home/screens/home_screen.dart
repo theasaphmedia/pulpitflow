@@ -409,7 +409,7 @@ class _RhythmBlock extends StatelessWidget {
     final now = DateTime.now();
     final current = RhythmSlot.at(now);
     return Container(
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: t.block,
         borderRadius: BorderRadius.circular(14),
@@ -418,7 +418,7 @@ class _RhythmBlock extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(2, 0, 2, 10),
+            padding: const EdgeInsets.only(bottom: 12),
             child: Row(
               children: [
                 Expanded(
@@ -443,7 +443,7 @@ class _RhythmBlock extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 for (final slot in RhythmSlot.values) ...[
-                  if (slot != RhythmSlot.morning) const SizedBox(width: 6),
+                  if (slot != RhythmSlot.morning) const SizedBox(width: 8),
                   Expanded(
                     child: _RhythmTile(
                       tones: t,

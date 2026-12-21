@@ -3,25 +3,49 @@ import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../data/models/scripture_model.dart';
 import '../../../data/services/bible_api_service.dart';
 import '../../../shared/state/sermon_provider.dart';
 import '../../../shared/state/theme_provider.dart';
+import '../../../shared/widgets/brand.dart';
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
 // Must match the list in bible_api_service.dart exactly.
 const List<String> _votdRefs = [
-  'John 3:16', 'Romans 8:28', 'Philippians 4:13', 'Jeremiah 29:11',
-  'Isaiah 40:31', 'Psalm 23:1', 'Proverbs 3:5-6', 'Romans 5:1',
-  'Ephesians 2:8', 'Hebrews 11:1', 'Matthew 6:33', 'Joshua 1:9',
-  'Romans 8:38-39', 'Psalm 46:1', '2 Timothy 1:7', 'Galatians 2:20',
-  'John 14:6', 'Philippians 4:7', 'Isaiah 41:10', 'Psalm 119:105',
-  'Romans 12:2', 'Colossians 3:23', '1 Corinthians 10:13', 'Matthew 11:28',
-  'John 15:5', '2 Corinthians 5:17', 'Psalm 27:1', 'Romans 1:16',
-  'Ephesians 6:10', 'James 1:5',
+  'John 3:16',
+  'Romans 8:28',
+  'Philippians 4:13',
+  'Jeremiah 29:11',
+  'Isaiah 40:31',
+  'Psalm 23:1',
+  'Proverbs 3:5-6',
+  'Romans 5:1',
+  'Ephesians 2:8',
+  'Hebrews 11:1',
+  'Matthew 6:33',
+  'Joshua 1:9',
+  'Romans 8:38-39',
+  'Psalm 46:1',
+  '2 Timothy 1:7',
+  'Galatians 2:20',
+  'John 14:6',
+  'Philippians 4:7',
+  'Isaiah 41:10',
+  'Psalm 119:105',
+  'Romans 12:2',
+  'Colossians 3:23',
+  '1 Corinthians 10:13',
+  'Matthew 11:28',
+  'John 15:5',
+  '2 Corinthians 5:17',
+  'Psalm 27:1',
+  'Romans 1:16',
+  'Ephesians 6:10',
+  'James 1:5',
 ];
 
 String _refForDate(DateTime date) {
@@ -30,9 +54,20 @@ String _refForDate(DateTime date) {
 }
 
 String _monthName(int month) => const [
-      '', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
-    ][month];
+  '',
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+][month];
 
 // ── Screen ─────────────────────────────────────────────────────────────────────
 
@@ -70,7 +105,7 @@ class _VotdHistoryScreenState extends ConsumerState<VotdHistoryScreen> {
                 physics: const AlwaysScrollableScrollPhysics(
                   parent: BouncingScrollPhysics(),
                 ),
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
+                padding: const EdgeInsets.fromLTRB(20, 20, 20, 40),
                 itemCount: days.length,
                 itemBuilder: (context, i) {
                   final day = days[i];
@@ -83,9 +118,9 @@ class _VotdHistoryScreenState extends ConsumerState<VotdHistoryScreen> {
                     colors: colors,
                     index: i,
                   ).animate().fadeIn(
-                        delay: Duration(milliseconds: 20 * (i % 15)),
-                        duration: 300.ms,
-                      );
+                    delay: Duration(milliseconds: 20 * (i % 15)),
+                    duration: 300.ms,
+                  );
                 },
               ),
             ),
@@ -96,48 +131,18 @@ class _VotdHistoryScreenState extends ConsumerState<VotdHistoryScreen> {
   }
 
   Widget _buildHeader(BuildContext context, PulpitColors colors) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(8, 12, 16, 4),
-      child: Row(
-        children: [
-          IconButton(
-            onPressed: () {
+    return PulpitPageHeader(
+      colors: colors,
+      eyebrow: 'Verse of the day · last 30 days',
+      title: 'A month of',
+      accent: 'mornings',
+      onBack: context.canPop()
+          ? () {
               HapticFeedback.lightImpact();
               context.pop();
-            },
-            icon: Icon(
-              Icons.arrow_back_rounded,
-              color: colors.textPrimary,
-              size: 22,
-            ),
-            tooltip: 'Back',
-          ),
-          const SizedBox(width: 4),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Daily Verse Archive',
-                  style: PulpitFonts.cormorantGaramond(
-                    fontSize: 24,
-                    fontWeight: FontWeight.w700,
-                    color: colors.textPrimary,
-                  ),
-                ),
-                Text(
-                  'Last 30 days of verses',
-                  style: PulpitFonts.inter(
-                    fontSize: 12,
-                    color: colors.textSecondary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    ).animate().fadeIn(duration: 300.ms).slideY(begin: -0.1, end: 0);
+            }
+          : null,
+    );
   }
 }
 
@@ -197,11 +202,8 @@ class _VotdDayCardState extends ConsumerState<_VotdDayCard> {
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
           color: widget.isToday
-              ? colors.accent.withValues(alpha: 0.4)
-              : _expanded
-                  ? colors.accent.withValues(alpha: 0.2)
-                  : colors.border,
-          width: widget.isToday ? 1.5 : 1,
+              ? colors.accent.withValues(alpha: 0.5)
+              : colors.border,
         ),
       ),
       child: Column(
@@ -211,91 +213,58 @@ class _VotdDayCardState extends ConsumerState<_VotdDayCard> {
             onTap: () {
               HapticFeedback.selectionClick();
               setState(() => _expanded = !_expanded);
-              if (!_expanded) _loadPassage();
+              if (_expanded) _loadPassage();
             },
             behavior: HitTestBehavior.opaque,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+              padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
               child: Row(
                 children: [
-                  // Date badge
-                  Container(
-                    width: 46,
-                    height: 46,
-                    decoration: BoxDecoration(
-                      color: widget.isToday
-                          ? colors.accent.withValues(alpha: 0.12)
-                          : colors.border.withValues(alpha: 0.4),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
+                  SizedBox(
+                    width: 44,
                     child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        if (widget.isToday)
-                          Text(
-                            'TODAY',
-                            style: PulpitFonts.inter(
-                              fontSize: 8,
-                              fontWeight: FontWeight.w800,
-                              color: colors.accent,
-                              letterSpacing: 0.5,
-                            ),
-                          )
-                        else ...[
-                          Text(
-                            _monthName(widget.date.month).toUpperCase(),
-                            style: PulpitFonts.inter(
-                              fontSize: 8,
-                              fontWeight: FontWeight.w600,
-                              color: colors.textSecondary,
-                              letterSpacing: 0.5,
-                            ),
+                        Text(
+                          widget.isToday
+                              ? 'TODAY'
+                              : _monthName(widget.date.month).toUpperCase(),
+                          style: PulpitType.eyebrow(
+                            widget.isToday
+                                ? colors.accent
+                                : colors.textSecondary,
+                          ).copyWith(fontSize: 10),
+                        ),
+                        Text(
+                          '${widget.date.day}',
+                          style: PulpitFonts.display(
+                            fontSize: 26,
+                            fontWeight: FontWeight.w300,
+                            height: 1.05,
+                            color: colors.textPrimary,
                           ),
-                          Text(
-                            '${widget.date.day}',
-                            style: PulpitFonts.inter(
-                              fontSize: 18,
-                              fontWeight: FontWeight.w800,
-                              color: colors.textPrimary,
-                              height: 1.1,
-                            ),
-                          ),
-                        ],
+                        ),
                       ],
                     ),
                   ),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          widget.reference,
-                          style: PulpitFonts.inter(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                            color: widget.isToday
-                                ? colors.accent
-                                : colors.textPrimary,
-                          ),
-                        ),
-                        Text(
-                          'King James Version',
-                          style: PulpitFonts.inter(
-                            fontSize: 11,
-                            color: colors.textSecondary,
-                          ),
-                        ),
-                      ],
+                    child: Text(
+                      widget.reference,
+                      style: PulpitFonts.scripture(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w500,
+                        color: colors.textPrimary,
+                      ),
                     ),
                   ),
                   AnimatedRotation(
                     turns: _expanded ? 0.5 : 0,
                     duration: const Duration(milliseconds: 200),
                     child: Icon(
-                      Icons.expand_more_rounded,
+                      PhosphorIconsLight.caretDown,
                       color: colors.textSecondary,
-                      size: 20,
+                      size: 18,
                     ),
                   ),
                 ],
@@ -313,12 +282,13 @@ class _VotdDayCardState extends ConsumerState<_VotdDayCard> {
                       Divider(height: 1, color: colors.border),
                       // Passage text
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(14, 12, 14, 0),
+                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 0),
                         child: _loading
                             ? Center(
                                 child: Padding(
-                                  padding:
-                                      const EdgeInsets.symmetric(vertical: 12),
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 12,
+                                  ),
                                   child: CircularProgressIndicator(
                                     color: colors.accent,
                                     strokeWidth: 2,
@@ -326,107 +296,67 @@ class _VotdDayCardState extends ConsumerState<_VotdDayCard> {
                                 ),
                               )
                             : _passage != null
-                                ? Text(
-                                    _passage!.displayText,
-                                    style: PulpitFonts.inter(
-                                      fontSize: 13,
-                                      color: colors.textPrimary,
-                                      height: 1.65,
-                                    ),
-                                  )
-                                : Text(
-                                    'Tap to load verse text',
-                                    style: PulpitFonts.inter(
-                                      fontSize: 13,
-                                      color: colors.textSecondary,
-                                      fontStyle: FontStyle.italic,
-                                    ),
-                                  ),
+                            ? Text(
+                                _passage!.displayText,
+                                style: PulpitFonts.scripture(
+                                  fontSize: 16,
+                                  color: colors.textPrimary,
+                                  height: 1.55,
+                                ),
+                              )
+                            : Text(
+                                'This verse couldn’t load. Check your connection.',
+                                style: PulpitType.caption(colors),
+                              ),
                       ),
-                      // Action buttons
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+                        padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
                         child: Row(
                           children: [
-                            // Preach This button
                             Expanded(
-                              child: GestureDetector(
-                                onTap: () => _preachThis(context),
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 10,
+                              child: FilledButton(
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: colors.isDark
+                                      ? const Color(0xFFF1EBDF)
+                                      : colors.textPrimary,
+                                  foregroundColor: colors.isDark
+                                      ? const Color(0xFF17130C)
+                                      : colors.background,
+                                  minimumSize: const Size(0, 44),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
                                   ),
-                                  decoration: BoxDecoration(
-                                    color: colors.accent,
-                                    borderRadius: BorderRadius.circular(10),
-                                  ),
-                                  child: Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.center,
-                                    children: [
-                                      Icon(
-                                        Icons.mic_rounded,
-                                        size: 14,
-                                        color: colors.background,
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Text(
-                                        'Preach This',
-                                        style: PulpitFonts.inter(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w700,
-                                          color: colors.background,
-                                        ),
-                                      ),
-                                    ],
+                                  textStyle: PulpitFonts.inter(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
                                   ),
                                 ),
+                                onPressed: () => _preachThis(context),
+                                child: const Text('Preach This'),
                               ),
                             ),
                             const SizedBox(width: 10),
-                            // Word Study button
                             Expanded(
-                              child: GestureDetector(
-                                onTap: () {
+                              child: OutlinedButton(
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: colors.textPrimary,
+                                  minimumSize: const Size(0, 44),
+                                  side: BorderSide(color: colors.border),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  textStyle: PulpitFonts.inter(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                                onPressed: () {
                                   HapticFeedback.lightImpact();
                                   context.push(
                                     '/word-study?word=${_firstKeyword(widget.reference)}',
                                   );
                                 },
-                                child: Container(
-                                  padding: const EdgeInsets.symmetric(
-                                    vertical: 10,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: colors.accent.withValues(alpha: 0.1),
-                                    borderRadius: BorderRadius.circular(10),
-                                    border: Border.all(
-                                      color: colors.accent.withValues(
-                                        alpha: 0.3,
-                                      ),
-                                    ),
-                                  ),
-                                  child: Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.center,
-                                    children: [
-                                      Icon(
-                                        Icons.school_rounded,
-                                        size: 14,
-                                        color: colors.accent,
-                                      ),
-                                      const SizedBox(width: 6),
-                                      Text(
-                                        'Word Study',
-                                        style: PulpitFonts.inter(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w600,
-                                          color: colors.accent,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
+                                child: const Text('Word Study'),
                               ),
                             ),
                           ],
@@ -444,10 +374,9 @@ class _VotdDayCardState extends ConsumerState<_VotdDayCard> {
   /// Creates a new sermon seeded from this verse and navigates to the editor.
   Future<void> _preachThis(BuildContext context) async {
     HapticFeedback.mediumImpact();
-    final sermon = await ref.read(sermonProvider.notifier).addSermon(
-          widget.reference,
-          'KJV',
-        );
+    final sermon = await ref
+        .read(sermonProvider.notifier)
+        .addSermon(widget.reference, 'KJV');
     if (context.mounted) {
       context.push('/sermons/${sermon.id}/edit');
     }

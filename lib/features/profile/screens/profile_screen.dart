@@ -1,11 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../data/models/profile_model.dart';
 import '../../../data/models/sermon_model.dart';
+import '../../../shared/widgets/brand.dart';
 import '../../../shared/state/auth_provider.dart';
 import '../../../shared/state/profile_provider.dart';
 import '../../../shared/state/sermon_provider.dart';
@@ -70,16 +72,20 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     final updated = current.copyWith(
       fullName: _nameCtrl.text.trim().isEmpty ? null : _nameCtrl.text.trim(),
       ministryTitle: _ministryTitle,
-      churchName:
-          _churchCtrl.text.trim().isEmpty ? null : _churchCtrl.text.trim(),
+      churchName: _churchCtrl.text.trim().isEmpty
+          ? null
+          : _churchCtrl.text.trim(),
       denomination: _denomination,
       city: _cityCtrl.text.trim().isEmpty ? null : _cityCtrl.text.trim(),
-      country:
-          _countryCtrl.text.trim().isEmpty ? null : _countryCtrl.text.trim(),
+      country: _countryCtrl.text.trim().isEmpty
+          ? null
+          : _countryCtrl.text.trim(),
       defaultTranslation: _defaultTranslation,
       bio: _bioCtrl.text.trim().isEmpty ? null : _bioCtrl.text.trim(),
     );
-    final synced = await ref.read(profileProvider.notifier).updateProfile(updated);
+    final synced = await ref
+        .read(profileProvider.notifier)
+        .updateProfile(updated);
     if (mounted) {
       setState(() {
         _saving = false;
@@ -110,20 +116,13 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     return Scaffold(
       backgroundColor: colors.background,
       body: profileAsync.when(
-        loading: () => Center(
-          child: CircularProgressIndicator(color: colors.accent),
-        ),
-        error: (e, _) => Center(
-          child: Text(
-            'Could not load profile',
-            style: PulpitFonts.inter(color: colors.textSecondary),
-          ),
-        ),
+        loading: () =>
+            Center(child: CircularProgressIndicator(color: colors.accent)),
+        error: (e, _) =>
+            _buildUnavailable(context, colors, signedIn: user != null),
         data: (profile) {
           if (profile == null) {
-            return Center(
-              child: CircularProgressIndicator(color: colors.accent),
-            );
+            return _buildUnavailable(context, colors, signedIn: user != null);
           }
 
           // Populate controllers once when entering edit mode
@@ -134,28 +133,32 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           // Stats
           final sermons = sermonsAsync.value ?? [];
           final totalSermons = sermons.length;
-          final preachedCount =
-              sermons.where((s) => s.status == SermonStatus.preached).length;
-          final draftCount =
-              sermons.where((s) => s.status == SermonStatus.draft).length;
-          final readyCount =
-              sermons.where((s) => s.status == SermonStatus.ready).length;
+          final preachedCount = sermons
+              .where((s) => s.status == SermonStatus.preached)
+              .length;
+          final draftCount = sermons
+              .where((s) => s.status == SermonStatus.draft)
+              .length;
+          final readyCount = sermons
+              .where((s) => s.status == SermonStatus.ready)
+              .length;
           final totalScriptures = sermons.fold<int>(
             0,
             (sum, s) =>
-                sum + s.blocks.where((b) => b.type == BlockType.scripture).length,
+                sum +
+                s.blocks.where((b) => b.type == BlockType.scripture).length,
           );
           final seriesCount = sermons
               .where((s) => s.series != null && s.series!.isNotEmpty)
               .map((s) => s.series!)
               .toSet()
               .length;
-          final preachedSermons = sermons
-              .where((s) => s.status == SermonStatus.preached)
-              .toList()
-            ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-          final lastPreached =
-              preachedSermons.isNotEmpty ? preachedSermons.first.updatedAt : null;
+          final preachedSermons =
+              sermons.where((s) => s.status == SermonStatus.preached).toList()
+                ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+          final lastPreached = preachedSermons.isNotEmpty
+              ? preachedSermons.first.updatedAt
+              : null;
 
           // Streak: consecutive ISO weeks where at least one sermon was preached
           final streak = _computeStreak(preachedSermons);
@@ -248,19 +251,19 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               tooltip: 'Cancel editing',
             )
           : (context.canPop()
-              ? IconButton(
-                  onPressed: () {
-                    HapticFeedback.lightImpact();
-                    context.pop();
-                  },
-                  icon: Icon(
-                    Icons.arrow_back_ios_rounded,
-                    color: colors.textSecondary,
-                    size: 20,
-                  ),
-                  tooltip: 'Back',
-                )
-              : null),
+                ? IconButton(
+                    onPressed: () {
+                      HapticFeedback.lightImpact();
+                      context.pop();
+                    },
+                    icon: Icon(
+                      Icons.arrow_back_ios_rounded,
+                      color: colors.textSecondary,
+                      size: 20,
+                    ),
+                    tooltip: 'Back',
+                  )
+                : null),
       title: Text(
         _editing ? 'Edit Profile' : 'Profile',
         style: PulpitFonts.inter(
@@ -286,9 +289,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                     ),
                   )
                 : TextButton(
-                    onPressed: () => _save(
-                      ref.read(profileProvider).value!,
-                    ),
+                    onPressed: () => _save(ref.read(profileProvider).value!),
                     child: Text(
                       'Save',
                       style: PulpitFonts.inter(
@@ -323,151 +324,171 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     );
   }
 
+  /// Shown when there is no profile to show: signed out, or it failed
+  /// to load. Never an endless spinner.
+  Widget _buildUnavailable(
+    BuildContext context,
+    PulpitColors colors, {
+    required bool signedIn,
+  }) {
+    final cream = colors.isDark ? const Color(0xFFF1EBDF) : colors.textPrimary;
+    final ink = colors.isDark ? const Color(0xFF17130C) : colors.background;
+    return SafeArea(
+      child: ListView(
+        padding: const EdgeInsets.only(bottom: 40),
+        children: [
+          PulpitPageHeader(
+            colors: colors,
+            eyebrow: 'You',
+            title: 'Your',
+            accent: 'ministry',
+            actions: [
+              IconButton(
+                tooltip: 'Settings',
+                onPressed: () => context.push('/settings'),
+                icon: Icon(
+                  PhosphorIconsLight.gear,
+                  size: 22,
+                  color: colors.textPrimary,
+                ),
+              ),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
+            child: Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(
+                color: colors.card,
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: colors.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    signedIn ? 'PROFILE DIDN’T LOAD' : 'NOT SIGNED IN',
+                    style: PulpitType.eyebrow(colors.accent),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    signedIn
+                        ? 'We couldn’t reach your account. Your sermons are '
+                              'safe on this phone. Check your connection, '
+                              'then try again.'
+                        : 'Sign in to keep your profile, sermons and '
+                              'highlights across your devices.',
+                    style: PulpitFonts.inter(
+                      fontSize: 15,
+                      height: 1.55,
+                      color: colors.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  FilledButton(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: cream,
+                      foregroundColor: ink,
+                      minimumSize: const Size(0, 46),
+                      padding: const EdgeInsets.symmetric(horizontal: 22),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      textStyle: PulpitFonts.inter(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    onPressed: () {
+                      HapticFeedback.lightImpact();
+                      if (signedIn) {
+                        ref.invalidate(profileProvider);
+                      } else {
+                        context.go('/auth');
+                      }
+                    },
+                    child: Text(signedIn ? 'Try Again' : 'Sign In'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   // ── Avatar + name header ─────────────────────────────────────────────────
 
   Widget _buildHeader(PulpitColors colors, UserProfile profile) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(24, 24, 24, 28),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            colors.accent.withValues(alpha: 0.12),
-            colors.accent.withValues(alpha: 0.04),
-          ],
-        ),
-        border: Border(
-          bottom: BorderSide(color: colors.border.withValues(alpha: 0.4)),
-        ),
-      ),
-      child: Column(
+    final place = [
+      profile.churchName,
+      [profile.city, profile.country].where((v) => v != null).join(', '),
+    ].where((v) => v != null && v.isNotEmpty).join(' · ');
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Avatar circle
           Container(
-            width: 86,
-            height: 86,
+            width: 64,
+            height: 64,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: colors.accent.withValues(alpha: 0.18),
-              border: Border.all(
-                color: colors.accent.withValues(alpha: 0.4),
-                width: 2.5,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: colors.accent.withValues(alpha: 0.2),
-                  blurRadius: 20,
-                  offset: const Offset(0, 6),
-                ),
-              ],
+              color: colors.card,
+              border: Border.all(color: colors.accent.withValues(alpha: 0.5)),
             ),
             child: Center(
               child: Text(
                 profile.initial,
-                style: PulpitFonts.cormorantGaramond(
-                  fontSize: 38,
-                  fontWeight: FontWeight.w700,
+                style: PulpitFonts.scripture(
+                  fontSize: 28,
+                  fontStyle: FontStyle.italic,
                   color: colors.accent,
                 ),
               ),
             ),
           ),
-          const SizedBox(height: 16),
-          Text(
-            profile.displayName,
-            style: PulpitFonts.cormorantGaramond(
-              fontSize: 26,
-              fontWeight: FontWeight.w700,
-              color: colors.textPrimary,
-            ),
-          ),
-          const SizedBox(height: 4),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
-            decoration: BoxDecoration(
-              color: colors.accent.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(20),
-            ),
-            child: Text(
-              profile.ministryTitle,
-              style: PulpitFonts.inter(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: colors.accent,
-                letterSpacing: 0.3,
-              ),
-            ),
-          ),
-          if (profile.churchName != null) ...[
-            const SizedBox(height: 6),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Icon(
-                  Icons.church_rounded,
-                  size: 13,
-                  color: colors.textSecondary,
+                Text(
+                  profile.ministryTitle.toUpperCase(),
+                  style: PulpitType.eyebrow(colors.accent),
                 ),
-                const SizedBox(width: 5),
-                Flexible(
-                  child: Text(
-                    profile.churchName!,
-                    style: PulpitFonts.inter(
-                      fontSize: 13,
+                const SizedBox(height: 4),
+                Text(
+                  profile.displayName,
+                  style: PulpitType.headline(colors, size: 28),
+                ),
+                if (place.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    place,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: PulpitType.caption(colors),
+                  ),
+                ],
+                if (profile.bio != null && profile.bio!.isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  Text(
+                    profile.bio!,
+                    maxLines: 3,
+                    overflow: TextOverflow.ellipsis,
+                    style: PulpitFonts.scripture(
+                      fontSize: 15,
+                      height: 1.5,
+                      fontStyle: FontStyle.italic,
                       color: colors.textSecondary,
                     ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                   ),
-                ),
+                ],
               ],
             ),
-          ],
-          if (profile.city != null || profile.country != null) ...[
-            const SizedBox(height: 4),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(
-                  Icons.location_on_rounded,
-                  size: 12,
-                  color: colors.textSecondary.withValues(alpha: 0.6),
-                ),
-                const SizedBox(width: 4),
-                Flexible(
-                  child: Text(
-                    [
-                      profile.city,
-                      profile.country,
-                    ].where((v) => v != null).join(', '),
-                    style: PulpitFonts.inter(
-                      fontSize: 12,
-                      color: colors.textSecondary.withValues(alpha: 0.6),
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-            ),
-          ],
-          if (profile.bio != null && profile.bio!.isNotEmpty) ...[
-            const SizedBox(height: 12),
-            Text(
-              profile.bio!,
-              style: PulpitFonts.cormorantGaramond(
-                fontSize: 15,
-                color: colors.textSecondary,
-                height: 1.6,
-                fontStyle: FontStyle.italic,
-              ),
-              textAlign: TextAlign.center,
-              maxLines: 3,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ],
+          ),
         ],
       ),
     );
@@ -525,12 +546,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
           // Row 2: Draft | Ready | Scriptures
           Row(
             children: [
-              _statCard(
-                colors,
-                '$draftCount',
-                'Draft',
-                Icons.edit_outlined,
-              ),
+              _statCard(colors, '$draftCount', 'Draft', Icons.edit_outlined),
               const SizedBox(width: 10),
               _statCard(
                 colors,
@@ -609,9 +625,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                         vertical: 4,
                       ),
                       decoration: BoxDecoration(
-                        color: streak >= 4
-                            ? Colors.orange
-                            : colors.accent,
+                        color: streak >= 4 ? Colors.orange : colors.accent,
                         borderRadius: BorderRadius.circular(20),
                       ),
                       child: Text(
@@ -640,11 +654,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               ),
               child: Row(
                 children: [
-                  Icon(
-                    Icons.history_rounded,
-                    size: 14,
-                    color: colors.accent,
-                  ),
+                  Icon(Icons.history_rounded, size: 14, color: colors.accent),
                   const SizedBox(width: 8),
                   Text(
                     'Last preached: ',
@@ -683,7 +693,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   /// this week) that have at least one preached sermon.
   int _computeStreak(List<Sermon> preachedSermons) {
     if (preachedSermons.isEmpty) return 0;
-    final preachedWeeks = preachedSermons.map((s) => _isoWeekKey(s.updatedAt)).toSet();
+    final preachedWeeks = preachedSermons
+        .map((s) => _isoWeekKey(s.updatedAt))
+        .toSet();
 
     final now = DateTime.now();
     int streak = 0;
@@ -706,8 +718,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
   /// Best streak ever: the longest unbroken run of consecutive weeks.
   int _computeBestStreak(List<Sermon> preachedSermons) {
     if (preachedSermons.isEmpty) return 0;
-    final preachedWeeks = preachedSermons.map((s) => _isoWeekKey(s.updatedAt)).toSet().toList()
-      ..sort();
+    final preachedWeeks =
+        preachedSermons.map((s) => _isoWeekKey(s.updatedAt)).toSet().toList()
+          ..sort();
     if (preachedWeeks.isEmpty) return 0;
 
     // Convert week keys to a comparable integer: year*100 + week
@@ -743,8 +756,14 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     if (diff.inDays == 0) return 'Today';
     if (diff.inDays == 1) return 'Yesterday';
     if (diff.inDays < 7) return '${diff.inDays} days ago';
-    if (diff.inDays < 30) return '${(diff.inDays / 7).floor()} week${(diff.inDays / 7).floor() == 1 ? '' : 's'} ago';
-    if (diff.inDays < 365) return '${(diff.inDays / 30).floor()} month${(diff.inDays / 30).floor() == 1 ? '' : 's'} ago';
+    if (diff.inDays < 30) {
+      final w = diff.inDays ~/ 7;
+      return '$w week${w == 1 ? '' : 's'} ago';
+    }
+    if (diff.inDays < 365) {
+      final m = diff.inDays ~/ 30;
+      return '$m month${m == 1 ? '' : 's'} ago';
+    }
     return '${(diff.inDays / 365).floor()} year${(diff.inDays / 365).floor() == 1 ? '' : 's'} ago';
   }
 
@@ -813,17 +832,34 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     }
 
     // Count sermons created per month, breakdown by status
-    final monthNames = ['Jan','Feb','Mar','Apr','May','Jun',
-                         'Jul','Aug','Sep','Oct','Nov','Dec'];
+    final monthNames = [
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
+    ];
 
     final bars = months.map((m) {
-      final inMonth = sermons.where((s) =>
-          s.createdAt.year == m.year && s.createdAt.month == m.month).toList();
+      final inMonth = sermons
+          .where(
+            (s) => s.createdAt.year == m.year && s.createdAt.month == m.month,
+          )
+          .toList();
       return _MonthBar(
         label: monthNames[m.month - 1],
         draft: inMonth.where((s) => s.status == SermonStatus.draft).length,
         ready: inMonth.where((s) => s.status == SermonStatus.ready).length,
-        preached: inMonth.where((s) => s.status == SermonStatus.preached).length,
+        preached: inMonth
+            .where((s) => s.status == SermonStatus.preached)
+            .length,
       );
     }).toList();
 
@@ -890,10 +926,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                           const Color(0xFF22C55E),
                                         ],
                                         stops: bar.preached > 0
-                                            ? [
-                                                0.0,
-                                                bar.preached / bar.total,
-                                              ]
+                                            ? [0.0, bar.preached / bar.total]
                                             : [0.0, 1.0],
                                       ),
                                     ),
@@ -917,7 +950,9 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                                   child: Container(
                                     width: double.infinity,
                                     decoration: BoxDecoration(
-                                      color: colors.border.withValues(alpha: 0.3),
+                                      color: colors.border.withValues(
+                                        alpha: 0.3,
+                                      ),
                                       borderRadius: BorderRadius.circular(4),
                                     ),
                                   ),
@@ -952,18 +987,12 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
         Container(
           width: 6,
           height: 6,
-          decoration: BoxDecoration(
-            color: dotColor,
-            shape: BoxShape.circle,
-          ),
+          decoration: BoxDecoration(color: dotColor, shape: BoxShape.circle),
         ),
         const SizedBox(width: 3),
         Text(
           label,
-          style: PulpitFonts.inter(
-            fontSize: 9,
-            color: colors.textSecondary,
-          ),
+          style: PulpitFonts.inter(fontSize: 9, color: colors.textSecondary),
         ),
       ],
     );
@@ -985,11 +1014,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
             padding: const EdgeInsets.only(right: 16, bottom: 10),
             child: Row(
               children: [
-                Icon(
-                  Icons.history_rounded,
-                  size: 15,
-                  color: colors.accent,
-                ),
+                Icon(Icons.history_rounded, size: 15, color: colors.accent),
                 const SizedBox(width: 6),
                 Text(
                   'Recently Preached',
@@ -1077,8 +1102,18 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
 
   static String _shortDate(DateTime dt) {
     final months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+      'Jan',
+      'Feb',
+      'Mar',
+      'Apr',
+      'May',
+      'Jun',
+      'Jul',
+      'Aug',
+      'Sep',
+      'Oct',
+      'Nov',
+      'Dec',
     ];
     return '${months[dt.month - 1]} ${dt.day}, ${dt.year}';
   }
@@ -1328,11 +1363,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 ),
                 child: Row(
                   children: [
-                    Icon(
-                      Icons.logout_rounded,
-                      size: 16,
-                      color: colors.error,
-                    ),
+                    Icon(Icons.logout_rounded, size: 16, color: colors.error),
                     const SizedBox(width: 12),
                     Text(
                       'Sign out',
@@ -1475,10 +1506,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
     return TextField(
       controller: controller,
       maxLines: maxLines,
-      style: PulpitFonts.inter(
-        fontSize: 14,
-        color: colors.textPrimary,
-      ),
+      style: PulpitFonts.inter(fontSize: 14, color: colors.textPrimary),
       decoration: InputDecoration(
         labelText: label,
         hintText: hint,

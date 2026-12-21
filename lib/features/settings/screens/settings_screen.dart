@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../data/services/scripture_service.dart';
+import '../../../shared/widgets/brand.dart';
 import '../../../shared/state/editor_font_provider.dart';
 import '../../../shared/state/sermon_provider.dart';
 import '../../../shared/state/theme_provider.dart';
@@ -76,262 +77,274 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       colors: colors,
       child: Scaffold(
         backgroundColor: colors.background,
-        appBar: AppBar(
-          backgroundColor: colors.background,
-          elevation: 0,
-          leading: IconButton(
-            onPressed: () {
-              HapticFeedback.lightImpact();
-              context.pop();
-            },
-            icon: Icon(
-              Icons.arrow_back_ios_rounded,
-              color: colors.textSecondary,
-              size: 20,
-            ),
-            tooltip: 'Back',
-          ),
-          title: Text(
-            'Settings',
-            style: PulpitFonts.inter(
-              fontSize: 17,
-              fontWeight: FontWeight.w600,
-              color: colors.textPrimary,
-            ),
-          ),
-        ),
-        body: SingleChildScrollView(
-          physics: const AlwaysScrollableScrollPhysics(
-            parent: BouncingScrollPhysics(),
-          ),
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 40),
+        body: SafeArea(
+          bottom: false,
           child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // ── Appearance ──────────────────────────────────────────────
-              const PulpitSectionHeader(title: 'Appearance'),
-              _settingsCard(
-                colors,
-                children: [
-                  _row(
-                    colors,
-                    icon: Icons.palette_rounded,
-                    title: 'Theme',
-                    subtitle: pulpitTheme.displayName,
-                    onTap: () => showPulpitThemePicker(context),
-                  ),
-                  Divider(height: 1, color: colors.border),
-                  _row(
-                    colors,
-                    icon: Icons.text_fields_rounded,
-                    title: 'Editor Font',
-                    subtitle: editorFont.displayName,
-                    onTap: () => _showFontPicker(context, colors, editorFont),
-                  ),
-                ],
+              PulpitPageHeader(
+                colors: colors,
+                eyebrow: 'Settings',
+                title: 'Make it',
+                accent: 'yours',
+                onBack: context.canPop()
+                    ? () {
+                        HapticFeedback.lightImpact();
+                        context.pop();
+                      }
+                    : null,
               ),
               const SizedBox(height: 20),
-
-              // ── Preaching ────────────────────────────────────────────────
-              const PulpitSectionHeader(title: 'Preaching Mode'),
-              _settingsCard(
-                colors,
-                children: [
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.text_fields_rounded,
-                          size: 18,
-                          color: colors.accent,
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'Default Font Size',
-                                style: PulpitFonts.inter(
-                                  fontSize: 14,
-                                  fontWeight: FontWeight.w500,
-                                  color: colors.textPrimary,
-                                ),
-                              ),
-                              Text(
-                                '${_preachingFontSize.toInt()}pt',
-                                style: PulpitFonts.inter(
-                                  fontSize: 12,
-                                  color: colors.textSecondary,
-                                ),
-                              ),
-                            ],
+              Expanded(
+                child: SingleChildScrollView(
+                  physics: const AlwaysScrollableScrollPhysics(
+                    parent: BouncingScrollPhysics(),
+                  ),
+                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 40),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // ── Appearance ──────────────────────────────────────────────
+                      const PulpitSectionHeader(title: 'Appearance'),
+                      _settingsCard(
+                        colors,
+                        children: [
+                          _row(
+                            colors,
+                            icon: Icons.palette_rounded,
+                            title: 'Theme',
+                            subtitle: pulpitTheme.displayName,
+                            onTap: () => showPulpitThemePicker(context),
                           ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                    child: SliderTheme(
-                      data: SliderTheme.of(context).copyWith(
-                        trackHeight: 3,
-                        thumbShape: const RoundSliderThumbShape(
-                          enabledThumbRadius: 7,
-                        ),
-                        activeTrackColor: colors.accent,
-                        inactiveTrackColor: colors.border,
-                        thumbColor: colors.accent,
-                        overlayColor: colors.accent.withValues(alpha: 0.15),
+                          Divider(height: 1, color: colors.border),
+                          _row(
+                            colors,
+                            icon: Icons.text_fields_rounded,
+                            title: 'Editor Font',
+                            subtitle: editorFont.displayName,
+                            onTap: () =>
+                                _showFontPicker(context, colors, editorFont),
+                          ),
+                        ],
                       ),
-                      child: Slider(
-                        value: _preachingFontSize,
-                        min: 16,
-                        max: 40,
-                        divisions: 12,
-                        onChanged: (v) {
-                          HapticFeedback.selectionClick();
-                          _saveFontSize(v);
-                        },
+                      const SizedBox(height: 20),
+
+                      // ── Preaching ────────────────────────────────────────────────
+                      const PulpitSectionHeader(title: 'Preaching Mode'),
+                      _settingsCard(
+                        colors,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.text_fields_rounded,
+                                  size: 18,
+                                  color: colors.accent,
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Default Font Size',
+                                        style: PulpitFonts.inter(
+                                          fontSize: 14,
+                                          fontWeight: FontWeight.w500,
+                                          color: colors.textPrimary,
+                                        ),
+                                      ),
+                                      Text(
+                                        '${_preachingFontSize.toInt()}pt',
+                                        style: PulpitFonts.inter(
+                                          fontSize: 12,
+                                          color: colors.textSecondary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                            child: SliderTheme(
+                              data: SliderTheme.of(context).copyWith(
+                                trackHeight: 3,
+                                thumbShape: const RoundSliderThumbShape(
+                                  enabledThumbRadius: 7,
+                                ),
+                                activeTrackColor: colors.accent,
+                                inactiveTrackColor: colors.border,
+                                thumbColor: colors.accent,
+                                overlayColor: colors.accent.withValues(
+                                  alpha: 0.15,
+                                ),
+                              ),
+                              child: Slider(
+                                value: _preachingFontSize,
+                                min: 16,
+                                max: 40,
+                                divisions: 12,
+                                onChanged: (v) {
+                                  HapticFeedback.selectionClick();
+                                  _saveFontSize(v);
+                                },
+                              ),
+                            ),
+                          ),
+                          _divider(colors),
+                          _row(
+                            colors,
+                            icon: Icons.translate_rounded,
+                            title: 'Default Translation',
+                            subtitle: _defaultTranslation,
+                            onTap: () =>
+                                _showTranslationPicker(context, colors),
+                          ),
+                          _divider(colors),
+                          // Projection (the 6-character-code screen-share to a
+                          // second device/projector) was fully built and working
+                          // end-to-end, but had zero tap target anywhere leading to
+                          // it — same dead-route shape as VOTD history before it
+                          // got wired in. Reachable from the auth screen too (for a
+                          // projectionist with no account), but this is the
+                          // in-app way to jump straight to it for testing on a
+                          // second signed-in device.
+                          _row(
+                            colors,
+                            icon: Icons.cast_connected_rounded,
+                            title: 'Connect a Screen',
+                            subtitle: 'Enter a code from a preacher\'s device',
+                            last: true,
+                            onTap: () => context.push('/projection'),
+                          ),
+                        ],
                       ),
-                    ),
-                  ),
-                  _divider(colors),
-                  _row(
-                    colors,
-                    icon: Icons.translate_rounded,
-                    title: 'Default Translation',
-                    subtitle: _defaultTranslation,
-                    onTap: () => _showTranslationPicker(context, colors),
-                  ),
-                  _divider(colors),
-                  // Projection (the 6-character-code screen-share to a
-                  // second device/projector) was fully built and working
-                  // end-to-end, but had zero tap target anywhere leading to
-                  // it — same dead-route shape as VOTD history before it
-                  // got wired in. Reachable from the auth screen too (for a
-                  // projectionist with no account), but this is the
-                  // in-app way to jump straight to it for testing on a
-                  // second signed-in device.
-                  _row(
-                    colors,
-                    icon: Icons.cast_connected_rounded,
-                    title: 'Connect a Screen',
-                    subtitle: 'Enter a code from a preacher\'s device',
-                    last: true,
-                    onTap: () => context.push('/projection'),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 20),
+                      const SizedBox(height: 20),
 
-              // ── Bible & Study ─────────────────────────────────────────────
-              const PulpitSectionHeader(title: 'Bible & Study'),
-              _settingsCard(
-                colors,
-                children: [
-                  _row(
-                    colors,
-                    icon: Icons.history_rounded,
-                    title: 'Clear Word Study History',
-                    subtitle: 'Remove all recent searches',
-                    onTap: () => _clearWordStudyHistory(colors),
-                  ),
-                  _divider(colors),
-                  _divider(colors),
-                  _row(
-                    colors,
-                    icon: Icons.cached_rounded,
-                    title: 'Clear Scripture Cache',
-                    subtitle: 'Fix a verse that looks wrong or outdated',
-                    onTap: () => _clearScriptureCache(colors),
-                  ),
-                  _divider(colors),
-                  _row(
-                    colors,
-                    icon: Icons.highlight_rounded,
-                    title: 'Verse Highlights',
-                    subtitle: 'Saved to your Supabase account',
-                    last: true,
-                    onTap: null,
-                    trailing: Icon(
-                      Icons.cloud_done_rounded,
-                      size: 16,
-                      color: colors.accent,
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 20),
-
-              // ── Data & Backup ─────────────────────────────────────────────
-              const PulpitSectionHeader(title: 'Data & Backup'),
-              _settingsCard(
-                colors,
-                children: [
-                  _row(
-                    colors,
-                    icon: Icons.backup_rounded,
-                    title: 'Export All Sermons',
-                    subtitle: 'Save a .pulpitflow backup file',
-                    onTap: _exportingBackup ? null : () => _exportBackup(colors),
-                    trailing: _exportingBackup
-                        ? SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              valueColor: AlwaysStoppedAnimation(colors.accent),
+                      // ── Bible & Study ─────────────────────────────────────────────
+                      const PulpitSectionHeader(title: 'Bible & Study'),
+                      _settingsCard(
+                        colors,
+                        children: [
+                          _row(
+                            colors,
+                            icon: Icons.history_rounded,
+                            title: 'Clear Word Study History',
+                            subtitle: 'Remove all recent searches',
+                            onTap: () => _clearWordStudyHistory(colors),
+                          ),
+                          _divider(colors),
+                          _divider(colors),
+                          _row(
+                            colors,
+                            icon: Icons.cached_rounded,
+                            title: 'Clear Scripture Cache',
+                            subtitle:
+                                'Fix a verse that looks wrong or outdated',
+                            onTap: () => _clearScriptureCache(colors),
+                          ),
+                          _divider(colors),
+                          _row(
+                            colors,
+                            icon: Icons.highlight_rounded,
+                            title: 'Verse Highlights',
+                            subtitle: 'Saved to your Supabase account',
+                            last: true,
+                            onTap: null,
+                            trailing: Icon(
+                              Icons.cloud_done_rounded,
+                              size: 16,
+                              color: colors.accent,
                             ),
-                          )
-                        : null,
-                  ),
-                  _divider(colors),
-                  _row(
-                    colors,
-                    icon: Icons.restore_rounded,
-                    title: 'Import Backup',
-                    subtitle: 'Restore sermons from a backup file',
-                    last: true,
-                    onTap: _importingBackup ? null : () => _importBackup(colors),
-                    trailing: _importingBackup
-                        ? SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              valueColor: AlwaysStoppedAnimation(colors.accent),
-                            ),
-                          )
-                        : null,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 20),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 20),
 
-              // ── About ────────────────────────────────────────────────────
-              const PulpitSectionHeader(title: 'About'),
-              _settingsCard(
-                colors,
-                children: [
-                  _row(
-                    colors,
-                    icon: Icons.info_outline_rounded,
-                    title: 'Version',
-                    subtitle: _appVersion.isEmpty ? '—' : _appVersion,
-                    onTap: null,
+                      // ── Data & Backup ─────────────────────────────────────────────
+                      const PulpitSectionHeader(title: 'Data & Backup'),
+                      _settingsCard(
+                        colors,
+                        children: [
+                          _row(
+                            colors,
+                            icon: Icons.backup_rounded,
+                            title: 'Export All Sermons',
+                            subtitle: 'Save a .pulpitflow backup file',
+                            onTap: _exportingBackup
+                                ? null
+                                : () => _exportBackup(colors),
+                            trailing: _exportingBackup
+                                ? SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      valueColor: AlwaysStoppedAnimation(
+                                        colors.accent,
+                                      ),
+                                    ),
+                                  )
+                                : null,
+                          ),
+                          _divider(colors),
+                          _row(
+                            colors,
+                            icon: Icons.restore_rounded,
+                            title: 'Import Backup',
+                            subtitle: 'Restore sermons from a backup file',
+                            last: true,
+                            onTap: _importingBackup
+                                ? null
+                                : () => _importBackup(colors),
+                            trailing: _importingBackup
+                                ? SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      valueColor: AlwaysStoppedAnimation(
+                                        colors.accent,
+                                      ),
+                                    ),
+                                  )
+                                : null,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 20),
+
+                      // ── About ────────────────────────────────────────────────────
+                      const PulpitSectionHeader(title: 'About'),
+                      _settingsCard(
+                        colors,
+                        children: [
+                          _row(
+                            colors,
+                            icon: Icons.info_outline_rounded,
+                            title: 'Version',
+                            subtitle: _appVersion.isEmpty ? '—' : _appVersion,
+                            onTap: null,
+                          ),
+                          _divider(colors),
+                          _row(
+                            colors,
+                            icon: Icons.favorite_rounded,
+                            title: 'Built for the global pulpit',
+                            subtitle: 'PulpitFlow © 2026',
+                            last: true,
+                            onTap: null,
+                          ),
+                        ],
+                      ),
+                    ],
                   ),
-                  _divider(colors),
-                  _row(
-                    colors,
-                    icon: Icons.favorite_rounded,
-                    title: 'Built for the global pulpit',
-                    subtitle: 'PulpitFlow © 2026',
-                    last: true,
-                    onTap: null,
-                  ),
-                ],
+                ),
               ),
             ],
           ),
@@ -344,7 +357,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     return Container(
       decoration: BoxDecoration(
         color: colors.card,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(14),
         border: Border.all(color: colors.border),
       ),
       child: Column(children: children),
@@ -368,7 +381,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             }
           : null,
       borderRadius: last
-          ? const BorderRadius.vertical(bottom: Radius.circular(16))
+          ? const BorderRadius.vertical(bottom: Radius.circular(14))
           : null,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
@@ -413,10 +426,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Widget _divider(PulpitColors colors) => Divider(
-        height: 1,
-        indent: 48,
-        color: colors.border.withValues(alpha: 0.6),
-      );
+    height: 1,
+    indent: 48,
+    color: colors.border.withValues(alpha: 0.6),
+  );
 
   void _showFontPicker(
     BuildContext context,
@@ -677,7 +690,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       }
       final sermons = parsed.sermons;
 
-      final added = await ref.read(sermonProvider.notifier).importSermons(sermons);
+      final added = await ref
+          .read(sermonProvider.notifier)
+          .importSermons(sermons);
 
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -737,7 +752,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ),
           backgroundColor: colors.accent,
           behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
           margin: const EdgeInsets.all(16),
           duration: const Duration(seconds: 3),
         ),
@@ -757,7 +774,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ),
           backgroundColor: colors.accent,
           behavior: SnackBarBehavior.floating,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
           margin: const EdgeInsets.all(16),
           duration: const Duration(seconds: 2),
         ),

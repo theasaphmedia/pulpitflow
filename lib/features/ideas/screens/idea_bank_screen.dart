@@ -2,13 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../data/models/idea_model.dart';
 import '../../../shared/state/idea_provider.dart';
 import '../../../shared/state/theme_provider.dart';
-import '../../../shared/widgets/pulpit_ui.dart'
-    show PulpitCard, PulpitEmptyState, PulpitEmptyStateType;
+import '../../../shared/widgets/brand.dart';
+import '../../../shared/widgets/pulpit_ui.dart' show PulpitCard;
 
 class IdeaBankScreen extends ConsumerStatefulWidget {
   const IdeaBankScreen({super.key});
@@ -50,7 +51,9 @@ class _IdeaBankScreenState extends ConsumerState<IdeaBankScreen> {
     }
     if (_search.trim().isNotEmpty) {
       final q = _search.toLowerCase();
-      result = result.where((i) => i.content.toLowerCase().contains(q)).toList();
+      result = result
+          .where((i) => i.content.toLowerCase().contains(q))
+          .toList();
     }
     // Pinned first
     result.sort((a, b) {
@@ -89,96 +92,50 @@ class _IdeaBankScreenState extends ConsumerState<IdeaBankScreen> {
   }
 
   Widget _buildHeader(BuildContext context, PulpitColors colors, int total) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(8, 8, 16, 0),
-      child: Row(
-        children: [
-          // Idea Bank is a bottom-nav tab root now — only show a back
-          // arrow when actually pushed on top of something else.
-          if (Navigator.of(context).canPop()) ...[
-            IconButton(
-              onPressed: () {
-                HapticFeedback.lightImpact();
-                Navigator.of(context).pop();
-              },
-              icon: Icon(
-                Icons.arrow_back_ios_rounded,
-                color: colors.textPrimary,
-                size: 20,
-              ),
-              tooltip: 'Back',
-            ),
-            const SizedBox(width: 4),
-          ],
-          Icon(Icons.lightbulb_rounded, size: 20, color: colors.accent),
-          const SizedBox(width: 8),
-          Text(
-            'Idea Bank',
-            style: PulpitFonts.inter(
-              fontSize: 20,
-              fontWeight: FontWeight.w700,
-              color: colors.textPrimary,
-            ),
-          ),
-          const Spacer(),
-          if (total > 0)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: colors.accent.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Text(
-                '$total ideas',
-                style: PulpitFonts.inter(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: colors.accent,
-                ),
-              ),
-            ),
-        ],
-      ),
+    return PulpitPageHeader(
+      colors: colors,
+      eyebrow: total == 0
+          ? 'Idea bank'
+          : 'Idea bank · $total idea${total == 1 ? '' : 's'}',
+      title: 'Seeds for',
+      accent: 'Sunday',
+      onBack: Navigator.of(context).canPop()
+          ? () {
+              HapticFeedback.lightImpact();
+              Navigator.of(context).pop();
+            }
+          : null,
     );
   }
 
   Widget _buildSearchBar(PulpitColors colors) {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
       child: TextField(
-        style: PulpitFonts.inter(
-          color: colors.textPrimary,
-          fontSize: 14,
-        ),
+        style: PulpitFonts.inter(color: colors.textPrimary, fontSize: 15),
+        textInputAction: TextInputAction.search,
         decoration: InputDecoration(
           hintText: 'Search your ideas…',
           hintStyle: PulpitFonts.inter(
             color: colors.textSecondary,
-            fontSize: 14,
+            fontSize: 15,
           ),
           prefixIcon: Icon(
-            Icons.search_rounded,
-            color: colors.textSecondary,
-            size: 18,
+            PhosphorIconsLight.magnifyingGlass,
+            color: colors.textPrimary,
+            size: 20,
           ),
           filled: true,
           fillColor: colors.card,
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: BorderSide.none,
-          ),
           enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: BorderSide.none,
+            borderRadius: BorderRadius.circular(14),
+            borderSide: BorderSide(color: colors.border),
           ),
           focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(12),
-            borderSide: BorderSide(color: colors.accent, width: 1.5),
+            borderRadius: BorderRadius.circular(14),
+            borderSide: BorderSide(color: colors.accent, width: 1.4),
           ),
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 12,
-            vertical: 10,
-          ),
+          contentPadding: const EdgeInsets.symmetric(vertical: 14),
         ),
         onChanged: (v) => setState(() => _search = v),
       ),
@@ -187,47 +144,87 @@ class _IdeaBankScreenState extends ConsumerState<IdeaBankScreen> {
 
   Widget _buildTagFilter(PulpitColors colors) {
     return SizedBox(
-      height: 40,
+      height: 48,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(
           parent: BouncingScrollPhysics(),
         ),
-        padding: const EdgeInsets.symmetric(horizontal: 16),
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
         scrollDirection: Axis.horizontal,
         children: [
-          // "All" chip
           _FilterChip(
             label: 'All',
-            icon: Icons.grid_view_rounded,
             selected: _filterTag == null,
             colors: colors,
             onTap: () => setState(() => _filterTag = null),
           ),
-          ...IdeaTag.values.map((tag) => _FilterChip(
-                label: _tagLabels[tag]!,
-                icon: _tagIcons[tag]!,
-                selected: _filterTag == tag,
-                colors: colors,
-                onTap: () => setState(
-                  () => _filterTag = _filterTag == tag ? null : tag,
-                ),
-              )),
+          ...IdeaTag.values.map(
+            (tag) => _FilterChip(
+              label: _tagLabels[tag]!,
+              selected: _filterTag == tag,
+              colors: colors,
+              onTap: () =>
+                  setState(() => _filterTag = _filterTag == tag ? null : tag),
+            ),
+          ),
         ],
       ),
     );
   }
 
-  // Was a bare Column, zero animation — swapped for the shared illustrated
-  // PulpitEmptyState (same fix as sermons/highlights: a polished widget
-  // existed in pulpit_ui.dart but nothing actually used it). Added a
-  // dedicated `ideas` illustration type (lightbulb) instead of reusing the
-  // generic book icon, so this doesn't look like a re-skinned sermons card.
   Widget _buildEmptyState(PulpitColors colors) {
     final filtering = _search.isNotEmpty || _filterTag != null;
-    return PulpitEmptyState(
-      type: PulpitEmptyStateType.ideas,
-      customTitle: filtering ? 'No matching ideas' : null,
-      customSubtitle: filtering ? 'Try a different search or tag.' : null,
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 120),
+      children: [
+        Text(
+          filtering ? 'NOTHING MATCHES' : 'NOTHING HERE YET',
+          style: PulpitType.eyebrow(colors.textSecondary),
+        ),
+        const SizedBox(height: 10),
+        Text(
+          filtering
+              ? 'Try another word, or tap All to see every idea.'
+              : 'Catch the thought before it goes: a line from prayer, a story '
+                    'from the week, a verse that won’t let you go.',
+          style: PulpitFonts.inter(
+            fontSize: 16,
+            height: 1.55,
+            color: colors.textPrimary,
+          ),
+        ),
+        if (!filtering) ...[
+          const SizedBox(height: 22),
+          for (final (label, example) in const [
+            ('ILLUSTRATION', 'The farmer who kept planting in the drought'),
+            ('SERMON', 'Waiting as worship: Psalm 27:14'),
+            ('QUOTE', '“Faith is taking the first step…”'),
+          ])
+            Container(
+              margin: const EdgeInsets.only(bottom: 8),
+              padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(color: colors.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(label, style: PulpitType.eyebrow(colors.accent)),
+                  const SizedBox(height: 6),
+                  Text(
+                    example,
+                    style: PulpitFonts.scripture(
+                      fontSize: 16,
+                      fontStyle: FontStyle.italic,
+                      color: colors.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ],
     );
   }
 
@@ -236,7 +233,7 @@ class _IdeaBankScreenState extends ConsumerState<IdeaBankScreen> {
       physics: const AlwaysScrollableScrollPhysics(
         parent: BouncingScrollPhysics(),
       ),
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 100),
+      padding: const EdgeInsets.fromLTRB(20, 4, 20, 110),
       itemCount: ideas.length,
       itemBuilder: (context, i) {
         return _IdeaCard(
@@ -245,8 +242,7 @@ class _IdeaBankScreenState extends ConsumerState<IdeaBankScreen> {
           colors: colors,
           tagLabels: _tagLabels,
           tagIcons: _tagIcons,
-          onPin: () =>
-              ref.read(ideaProvider.notifier).togglePin(ideas[i].id),
+          onPin: () => ref.read(ideaProvider.notifier).togglePin(ideas[i].id),
           onDelete: () =>
               ref.read(ideaProvider.notifier).deleteIdea(ideas[i].id),
           onEdit: () => _showCaptureSheet(context, colors, existing: ideas[i]),
@@ -275,12 +271,13 @@ class _IdeaBankScreenState extends ConsumerState<IdeaBankScreen> {
         _showCaptureSheet(context, colors);
       },
       backgroundColor: colors.accent,
-      foregroundColor: colors.background,
-      elevation: 6,
-      icon: const Icon(Icons.add_rounded),
+      foregroundColor: colors.onAccent,
+      elevation: 2,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      icon: const Icon(PhosphorIconsLight.plus),
       label: Text(
         'Capture Idea',
-        style: PulpitFonts.inter(fontWeight: FontWeight.w700, fontSize: 14),
+        style: PulpitFonts.inter(fontWeight: FontWeight.w700, fontSize: 15),
       ),
     );
   }
@@ -301,9 +298,9 @@ class _IdeaBankScreenState extends ConsumerState<IdeaBankScreen> {
         tagIcons: _tagIcons,
         onSave: (content, tag) {
           if (existing != null) {
-            ref.read(ideaProvider.notifier).updateIdea(
-                  existing.copyWith(content: content, tag: tag),
-                );
+            ref
+                .read(ideaProvider.notifier)
+                .updateIdea(existing.copyWith(content: content, tag: tag));
           } else {
             ref.read(ideaProvider.notifier).addIdea(content, tag);
           }
@@ -317,14 +314,12 @@ class _IdeaBankScreenState extends ConsumerState<IdeaBankScreen> {
 
 class _FilterChip extends StatelessWidget {
   final String label;
-  final IconData icon;
   final bool selected;
   final PulpitColors colors;
   final VoidCallback onTap;
 
   const _FilterChip({
     required this.label,
-    required this.icon,
     required this.selected,
     required this.colors,
     required this.onTap,
@@ -332,44 +327,36 @@ class _FilterChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: () {
-        HapticFeedback.selectionClick();
-        onTap();
-      },
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        margin: const EdgeInsets.only(right: 8),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        decoration: BoxDecoration(
-          color: selected
-              ? colors.accent
-              : colors.card,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(
-            color: selected
-                ? colors.accent
-                : colors.border,
+    return Padding(
+      padding: const EdgeInsets.only(right: 8),
+      child: Semantics(
+        button: true,
+        selected: selected,
+        child: Material(
+          color: selected ? colors.textPrimary : colors.card,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
           ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              icon,
-              size: 13,
-              color: selected ? colors.background : colors.textSecondary,
-            ),
-            const SizedBox(width: 5),
-            Text(
-              label,
-              style: PulpitFonts.inter(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: selected ? colors.background : colors.textSecondary,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: () {
+              HapticFeedback.selectionClick();
+              onTap();
+            },
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Center(
+                child: Text(
+                  label,
+                  style: PulpitFonts.inter(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w700,
+                    color: selected ? colors.background : colors.textPrimary,
+                  ),
+                ),
               ),
             ),
-          ],
+          ),
         ),
       ),
     );
@@ -406,8 +393,8 @@ class _IdeaCard extends StatelessWidget {
     final ageLabel = age.inDays >= 1
         ? '${age.inDays}d ago'
         : age.inHours >= 1
-            ? '${age.inHours}h ago'
-            : 'Just now';
+        ? '${age.inHours}h ago'
+        : 'Just now';
 
     return PulpitCard(
       colors: colors,
@@ -419,66 +406,40 @@ class _IdeaCard extends StatelessWidget {
       },
       border: Border.all(
         color: idea.isPinned
-            ? colors.accent.withValues(alpha: 0.4)
+            ? colors.accent.withValues(alpha: 0.5)
             : colors.border,
-        width: idea.isPinned ? 1.5 : 1,
       ),
-      boxShadowOverride: idea.isPinned
-          ? [
-              BoxShadow(
-                color: colors.accent.withValues(alpha: 0.18),
-                blurRadius: 14,
-                offset: const Offset(0, 3),
-              ),
-            ]
-          : null,
       child: Container(
-        padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+        padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Tag + pin row
             Row(
               children: [
-                Icon(
-                  tagIcons[idea.tag]!,
-                  size: 13,
-                  color: colors.accent.withValues(alpha: 0.8),
-                ),
-                const SizedBox(width: 5),
-                Text(
-                  tagLabels[idea.tag]!,
-                  style: PulpitFonts.inter(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: colors.accent.withValues(alpha: 0.8),
-                    letterSpacing: 0.3,
+                Expanded(
+                  child: Text(
+                    tagLabels[idea.tag]!.toUpperCase(),
+                    style: PulpitType.eyebrow(colors.accent),
                   ),
                 ),
-                const Spacer(),
-                if (idea.isPinned)
+                if (idea.isPinned) ...[
                   Icon(
-                    Icons.push_pin_rounded,
-                    size: 13,
+                    PhosphorIconsLight.pushPin,
+                    size: 14,
                     color: colors.accent,
                   ),
-                const SizedBox(width: 4),
-                Text(
-                  ageLabel,
-                  style: PulpitFonts.inter(
-                    fontSize: 11,
-                    color: colors.textSecondary,
-                  ),
-                ),
+                  const SizedBox(width: 6),
+                ],
+                Text(ageLabel, style: PulpitType.caption(colors)),
               ],
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             // Content
             Text(
               idea.content,
               style: PulpitFonts.inter(
-                fontSize: 14,
-                height: 1.6,
+                fontSize: 15,
+                height: 1.55,
                 color: colors.textPrimary,
               ),
               maxLines: 5,
@@ -626,8 +587,7 @@ class _CaptureSheetState extends State<_CaptureSheet> {
   @override
   void initState() {
     super.initState();
-    _controller =
-        TextEditingController(text: widget.existing?.content ?? '');
+    _controller = TextEditingController(text: widget.existing?.content ?? '');
     _selectedTag = widget.existing?.tag ?? IdeaTag.sermon;
   }
 
@@ -645,14 +605,18 @@ class _CaptureSheetState extends State<_CaptureSheet> {
     return Container(
       decoration: BoxDecoration(
         color: colors.surface,
-        borderRadius:
-            const BorderRadius.vertical(top: Radius.circular(24)),
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
       ),
       child: SingleChildScrollView(
         physics: const AlwaysScrollableScrollPhysics(
           parent: BouncingScrollPhysics(),
         ),
-        padding: EdgeInsets.fromLTRB(20, 0, 20, MediaQuery.of(context).viewInsets.bottom + 24),
+        padding: EdgeInsets.fromLTRB(
+          20,
+          0,
+          20,
+          MediaQuery.of(context).viewInsets.bottom + 24,
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -767,8 +731,7 @@ class _CaptureSheetState extends State<_CaptureSheet> {
                 ),
                 focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(12),
-                  borderSide:
-                      BorderSide(color: colors.accent, width: 1.5),
+                  borderSide: BorderSide(color: colors.accent, width: 1.5),
                 ),
                 contentPadding: const EdgeInsets.all(14),
               ),

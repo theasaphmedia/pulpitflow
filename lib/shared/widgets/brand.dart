@@ -327,3 +327,108 @@ class DaysWithGodBadge extends StatelessWidget {
     );
   }
 }
+
+/// The one page header every inner screen uses, so edges and rhythm match:
+/// a back arrow when there is somewhere to go back to, a tracked eyebrow,
+/// and a light headline that ends on one accent italic word.
+///
+/// Sits inside the page's 20 px margin; the back arrow and actions hang
+/// into the margin so their glyphs line up with the text below.
+class PulpitPageHeader extends StatelessWidget {
+  const PulpitPageHeader({
+    super.key,
+    required this.colors,
+    required this.eyebrow,
+    required this.title,
+    this.accent,
+    this.subtitle,
+    this.actions = const [],
+    this.onBack,
+    this.size = 34,
+  });
+
+  final PulpitColors colors;
+
+  /// Shown upper-cased above the headline.
+  final String eyebrow;
+
+  /// The plain part of the headline, e.g. "Your".
+  final String title;
+
+  /// The warm word set in italic accent, e.g. "ideas".
+  final String? accent;
+  final String? subtitle;
+  final List<Widget> actions;
+
+  /// Called by the back arrow. Leave null to hide it.
+  final VoidCallback? onBack;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 4, 8, 0),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            height: 48,
+            child: Row(
+              children: [
+                if (onBack != null) ...[
+                  Transform.translate(
+                    offset: const Offset(-12, 0),
+                    child: IconButton(
+                      tooltip: 'Back',
+                      onPressed: onBack,
+                      icon: Icon(
+                        Icons.arrow_back_ios_new_rounded,
+                        size: 18,
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                  ),
+                ],
+                Expanded(
+                  child: Transform.translate(
+                    offset: Offset(onBack != null ? -12 : 0, 0),
+                    child: Text(
+                      eyebrow.toUpperCase(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: PulpitType.eyebrow(colors.textSecondary),
+                    ),
+                  ),
+                ),
+                ...actions,
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.only(right: 12),
+            child: Text.rich(
+              TextSpan(
+                children: [
+                  TextSpan(text: accent == null ? title : '$title '),
+                  if (accent != null)
+                    TextSpan(
+                      text: accent,
+                      style: PulpitType.accentItalic(colors, size: size),
+                    ),
+                ],
+              ),
+              style: PulpitType.headline(colors, size: size),
+            ),
+          ),
+          if (subtitle != null) ...[
+            const SizedBox(height: 8),
+            Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: Text(subtitle!, style: PulpitType.label(colors)),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}

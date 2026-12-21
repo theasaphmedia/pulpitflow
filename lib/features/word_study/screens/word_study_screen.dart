@@ -403,7 +403,7 @@ class _WordStudyScreenState extends ConsumerState<WordStudyScreen> {
     final t = BlockTones.of(palette);
     return [
       Container(
-        padding: const EdgeInsets.fromLTRB(10, 12, 10, 10),
+        padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
           color: t.block,
           borderRadius: BorderRadius.circular(14),
@@ -412,19 +412,21 @@ class _WordStudyScreenState extends ConsumerState<WordStudyScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(6, 0, 6, 10),
+              padding: const EdgeInsets.only(bottom: 12),
               child: Text(
                 'WORDS WORTH A SERMON',
                 style: PulpitType.eyebrow(t.onBlock),
               ),
             ),
-            GridView.count(
-              crossAxisCount: 2,
+            GridView(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              mainAxisSpacing: 8,
-              crossAxisSpacing: 8,
-              childAspectRatio: 1.05,
+              gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: 2,
+                mainAxisSpacing: 10,
+                crossAxisSpacing: 10,
+                mainAxisExtent: 132,
+              ),
               children: [
                 for (final w in _starters)
                   Material(

@@ -2,13 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:google_fonts/google_fonts.dart';
 import 'package:go_router/go_router.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../data/models/sermon_model.dart';
 import '../../../shared/state/sermon_provider.dart';
 import '../../../shared/state/theme_provider.dart';
+import '../../../shared/widgets/brand.dart';
 import '../../../shared/widgets/pulpit_ui.dart'
     show PulpitEmptyState, PulpitEmptyStateType;
 
@@ -242,7 +243,7 @@ class _ConcordanceScreenState extends ConsumerState<ConcordanceScreen> {
       body: SafeArea(
         child: Column(
           children: [
-            _buildHeader(context, colors),
+            _buildHeader(context, colors, sermonsAsync.value),
             _buildSearchBar(colors),
             Expanded(
               child: sermonsAsync.when(
@@ -261,10 +262,6 @@ class _ConcordanceScreenState extends ConsumerState<ConcordanceScreen> {
                   }
 
                   final concordance = _buildConcordance(sermons);
-
-                  // Count unique refs & unique sermons
-                  final totalRefs = concordance.length;
-                  final totalSermons = sermons.length;
 
                   // Filter by search query — matches ref text OR sermon title
                   final q = _query.toLowerCase();
@@ -292,13 +289,12 @@ class _ConcordanceScreenState extends ConsumerState<ConcordanceScreen> {
 
                   return Column(
                     children: [
-                      _buildStats(colors, totalRefs, totalSermons),
                       Expanded(
                         child: ListView.builder(
                           physics: const AlwaysScrollableScrollPhysics(
                             parent: BouncingScrollPhysics(),
                           ),
-                          padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+                          padding: const EdgeInsets.fromLTRB(20, 4, 20, 32),
                           itemCount: filtered.length + (showSotw ? 1 : 0),
                           itemBuilder: (context, index) {
                             if (showSotw && index == 0) {
@@ -342,277 +338,134 @@ class _ConcordanceScreenState extends ConsumerState<ConcordanceScreen> {
     return ((dayOfYear - 1) ~/ 7) + 1; // 1-based week number
   }
 
-  /// Returns a readable foreground for content placed on the accent gradient.
-  Color _onAccent(Color accent) =>
-      accent.computeLuminance() > 0.35 ? const Color(0xFF1A1A1A) : Colors.white;
-
   Widget _buildScriptureOfTheWeek(
     _WeeklyVerse verse,
     int weekNum,
     PulpitColors colors,
   ) {
-    final fg = _onAccent(colors.accent);
-    return Container(
-      margin: const EdgeInsets.only(bottom: 16),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(20),
-        gradient: LinearGradient(
-          colors: [
-            colors.accent.withValues(alpha: 0.85),
-            colors.accent.withValues(alpha: 0.55),
-          ],
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-        ),
-        boxShadow: [
-          BoxShadow(
-            color: colors.accent.withValues(alpha: 0.25),
-            blurRadius: 24,
-            offset: const Offset(0, 8),
-          ),
-        ],
-      ),
-      child: Stack(
-        children: [
-          // Background decorative circle
-          Positioned(
-            right: -20,
-            top: -20,
-            child: Container(
-              width: 120,
-              height: 120,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: Colors.white.withValues(alpha: 0.08),
+    final palette = ref.read(themeProvider).palette;
+    final glow = LivingLight.tones(palette).glow;
+    final cream = colors.isDark ? const Color(0xFFF1EBDF) : LivingLight.ink;
+    const ink = Color(0xFF17130C);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 24),
+      child: LivingLight(
+        palette: palette,
+        radius: 16,
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'SCRIPTURE OF THE WEEK · WEEK $weekNum',
+              style: PulpitType.eyebrow(LivingLight.inkSoft),
+            ),
+            const SizedBox(height: 12),
+            Text(
+              verse.theme,
+              style: PulpitFonts.display(
+                fontSize: 26,
+                fontWeight: FontWeight.w300,
+                height: 1.1,
+                color: LivingLight.ink,
               ),
             ),
-          ),
-          Positioned(
-            left: -10,
-            bottom: -30,
-            child: Container(
-              width: 80,
-              height: 80,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: Colors.white.withValues(alpha: 0.05),
+            const SizedBox(height: 4),
+            Text(
+              verse.ref,
+              style: PulpitFonts.scripture(
+                fontSize: 15,
+                fontStyle: FontStyle.italic,
+                color: glow,
               ),
             ),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            const SizedBox(height: 12),
+            Text(
+              '“${verse.text}”',
+              maxLines: 4,
+              overflow: TextOverflow.ellipsis,
+              style: PulpitFonts.scripture(
+                fontSize: 17,
+                height: 1.5,
+                color: LivingLight.ink,
+              ),
+            ),
+            const SizedBox(height: 16),
+            Container(
+              height: 1,
+              color: LivingLight.ink.withValues(alpha: 0.15),
+            ),
+            const SizedBox(height: 14),
+            Text('TO PONDER', style: PulpitType.eyebrow(LivingLight.inkSoft)),
+            const SizedBox(height: 6),
+            Text(
+              verse.prompt,
+              style: PulpitFonts.inter(
+                fontSize: 14,
+                height: 1.5,
+                color: LivingLight.ink,
+              ),
+            ),
+            const SizedBox(height: 18),
+            Row(
               children: [
-                // Header row: label + week badge
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 4,
+                Expanded(
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      backgroundColor: cream,
+                      foregroundColor: ink,
+                      minimumSize: const Size(0, 46),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
                       ),
-                      decoration: BoxDecoration(
-                        color: fg.withValues(alpha: 0.15),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.auto_awesome_rounded,
-                            size: 11,
-                            color: fg.withValues(alpha: 0.9),
-                          ),
-                          const SizedBox(width: 5),
-                          Text(
-                            'SCRIPTURE OF THE WEEK',
-                            style: PulpitFonts.inter(
-                              fontSize: 9,
-                              fontWeight: FontWeight.w700,
-                              color: fg.withValues(alpha: 0.9),
-                              letterSpacing: 0.8,
-                            ),
-                          ),
-                        ],
+                      textStyle: PulpitFonts.inter(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
-                    const Spacer(),
-                    Text(
-                      'Week $weekNum',
-                      style: PulpitFonts.inter(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w500,
-                        color: fg.withValues(alpha: 0.7),
-                      ),
+                    onPressed: () {
+                      HapticFeedback.mediumImpact();
+                      _startSermonFromSotw(verse);
+                    },
+                    icon: const Icon(PhosphorIconsLight.pencilSimple, size: 18),
+                    label: const Text('Start a Sermon'),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: LivingLight.ink,
+                    minimumSize: const Size(0, 46),
+                    side: BorderSide(
+                      color: LivingLight.ink.withValues(alpha: 0.35),
                     ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                // Theme title
-                Text(
-                  verse.theme,
-                  style: PulpitFonts.cormorantGaramond(
-                    fontSize: 22,
-                    fontWeight: FontWeight.w700,
-                    color: fg,
-                    height: 1.2,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                // Scripture reference
-                Text(
-                  verse.ref,
-                  style: PulpitFonts.inter(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: fg,
-                    letterSpacing: 0.3,
-                  ),
-                ),
-                const SizedBox(height: 8),
-                // Verse text excerpt
-                Text(
-                  '"${verse.text}"',
-                  style: PulpitFonts.lora(
-                    fontSize: 13,
-                    fontStyle: FontStyle.italic,
-                    color: fg.withValues(alpha: 0.9),
-                    height: 1.55,
-                  ),
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                const SizedBox(height: 12),
-                // Reflection prompt
-                Container(
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: fg.withValues(alpha: 0.1),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Icon(
-                        Icons.lightbulb_outline_rounded,
-                        size: 14,
-                        color: fg.withValues(alpha: 0.8),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          verse.prompt,
-                          style: PulpitFonts.inter(
-                            fontSize: 12,
-                            color: fg.withValues(alpha: 0.88),
-                            height: 1.5,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 14),
-                // Action row
-                Row(
-                  children: [
-                    // Copy reference
-                    GestureDetector(
-                      onTap: () {
-                        HapticFeedback.lightImpact();
-                        Clipboard.setData(ClipboardData(text: verse.ref));
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          SnackBar(
-                            content: Text(
-                              '${verse.ref} copied',
-                              style: PulpitFonts.inter(
-                                color: colors.background,
-                                fontSize: 13,
-                              ),
-                            ),
-                            backgroundColor: colors.accent,
-                            behavior: SnackBarBehavior.floating,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            margin: const EdgeInsets.fromLTRB(16, 0, 16, 24),
-                            duration: const Duration(seconds: 2),
-                          ),
-                        );
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: fg.withValues(alpha: 0.12),
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: fg.withValues(alpha: 0.3)),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.copy_rounded, size: 13, color: fg),
-                            const SizedBox(width: 5),
-                            Text(
-                              'Copy Ref',
-                              style: PulpitFonts.inter(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: fg,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
                     ),
-                    const SizedBox(width: 10),
-                    // Start sermon
-                    GestureDetector(
-                      onTap: () {
-                        HapticFeedback.mediumImpact();
-                        _startSermonFromSotw(verse);
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          borderRadius: BorderRadius.circular(20),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.edit_rounded,
-                              size: 13,
-                              color: const Color(0xFF1A1A1A),
-                            ),
-                            const SizedBox(width: 5),
-                            Text(
-                              'Start Sermon',
-                              style: PulpitFonts.inter(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: const Color(0xFF1A1A1A),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
+                    textStyle: PulpitFonts.inter(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
                     ),
-                  ],
+                  ),
+                  onPressed: () {
+                    HapticFeedback.lightImpact();
+                    Clipboard.setData(ClipboardData(text: verse.ref));
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(
+                        content: Text('${verse.ref} copied'),
+                        behavior: SnackBarBehavior.floating,
+                        duration: const Duration(seconds: 2),
+                      ),
+                    );
+                  },
+                  child: const Text('Copy'),
                 ),
               ],
             ),
-          ),
-        ],
+          ],
+        ),
       ),
-    ).animate().fadeIn(duration: 500.ms).slideY(begin: 0.06, end: 0);
+    ).animate().fadeIn(duration: 400.ms);
   }
 
   Future<void> _startSermonFromSotw(_WeeklyVerse verse) async {
@@ -651,54 +504,35 @@ class _ConcordanceScreenState extends ConsumerState<ConcordanceScreen> {
     }
   }
 
-  Widget _buildHeader(BuildContext context, PulpitColors colors) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(8, 12, 16, 4),
-      child: Row(
-        children: [
-          IconButton(
-            onPressed: () {
+  Widget _buildHeader(
+    BuildContext context,
+    PulpitColors colors,
+    List<Sermon>? sermons,
+  ) {
+    String eyebrow = 'Concordance';
+    if (sermons != null && sermons.isNotEmpty) {
+      final refs = _buildConcordance(sermons).length;
+      eyebrow =
+          'Concordance · $refs passage${refs == 1 ? '' : 's'} · '
+          '${sermons.length} sermon${sermons.length == 1 ? '' : 's'}';
+    }
+    return PulpitPageHeader(
+      colors: colors,
+      eyebrow: eyebrow,
+      title: 'Every verse you’ve',
+      accent: 'preached',
+      onBack: context.canPop()
+          ? () {
               HapticFeedback.lightImpact();
               context.pop();
-            },
-            icon: Icon(
-              Icons.arrow_back_rounded,
-              color: colors.textPrimary,
-              size: 22,
-            ),
-            tooltip: 'Back',
-          ),
-          const SizedBox(width: 4),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Scripture Concordance',
-                  style: PulpitFonts.cormorantGaramond(
-                    fontSize: 24,
-                    fontWeight: FontWeight.w700,
-                    color: colors.textPrimary,
-                  ),
-                ),
-                Text(
-                  "Every verse you've ever preached",
-                  style: PulpitFonts.inter(
-                    fontSize: 12,
-                    color: colors.textSecondary,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    ).animate().fadeIn(duration: 300.ms).slideY(begin: -0.1, end: 0);
+            }
+          : null,
+    );
   }
 
   Widget _buildSearchBar(PulpitColors colors) {
     return Container(
-      margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      margin: const EdgeInsets.fromLTRB(20, 20, 20, 12),
       decoration: BoxDecoration(
         color: colors.card,
         borderRadius: BorderRadius.circular(14),
@@ -708,15 +542,15 @@ class _ConcordanceScreenState extends ConsumerState<ConcordanceScreen> {
         controller: _searchCtrl,
         style: PulpitFonts.inter(fontSize: 14, color: colors.textPrimary),
         decoration: InputDecoration(
-          hintText: 'Search references or sermon titles…',
+          hintText: 'Search verses or sermons…',
           hintStyle: PulpitFonts.inter(
             color: colors.textSecondary,
             fontSize: 14,
           ),
           prefixIcon: Icon(
-            Icons.search_rounded,
-            color: colors.textSecondary,
-            size: 18,
+            PhosphorIconsLight.magnifyingGlass,
+            color: colors.textPrimary,
+            size: 20,
           ),
           suffixIcon: _query.isNotEmpty
               ? IconButton(
@@ -734,65 +568,11 @@ class _ConcordanceScreenState extends ConsumerState<ConcordanceScreen> {
                 )
               : null,
           border: InputBorder.none,
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 16,
-            vertical: 12,
-          ),
+          contentPadding: const EdgeInsets.symmetric(vertical: 14),
         ),
         onChanged: (v) => setState(() => _query = v),
       ),
     ).animate().fadeIn(delay: 100.ms, duration: 300.ms);
-  }
-
-  Widget _buildStats(PulpitColors colors, int totalRefs, int totalSermons) {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      decoration: BoxDecoration(
-        color: colors.accent.withValues(alpha: 0.06),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: colors.accent.withValues(alpha: 0.15)),
-      ),
-      child: Row(
-        children: [
-          _statChip(colors, '$totalRefs', 'unique refs'),
-          Container(
-            width: 1,
-            height: 28,
-            color: colors.border,
-            margin: const EdgeInsets.symmetric(horizontal: 16),
-          ),
-          _statChip(colors, '$totalSermons', 'sermons'),
-          const Spacer(),
-          Icon(
-            Icons.auto_stories_rounded,
-            color: colors.accent.withValues(alpha: 0.5),
-            size: 18,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _statChip(PulpitColors colors, String value, String label) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(
-          value,
-          style: PulpitFonts.inter(
-            fontSize: 18,
-            fontWeight: FontWeight.w800,
-            color: colors.accent,
-          ),
-        ),
-        const SizedBox(width: 5),
-        Text(
-          label,
-          style: PulpitFonts.inter(fontSize: 12, color: colors.textSecondary),
-        ),
-      ],
-    );
   }
 
   // Both of these were bare, unanimated Columns — same fix as the other
@@ -804,7 +584,8 @@ class _ConcordanceScreenState extends ConsumerState<ConcordanceScreen> {
     return const PulpitEmptyState(
       type: PulpitEmptyStateType.sermons,
       customTitle: 'No sermons yet',
-      customSubtitle: "Add scripture blocks to your sermons\nand they'll appear here.",
+      customSubtitle:
+          "Add scripture blocks to your sermons\nand they'll appear here.",
     );
   }
 
@@ -866,52 +647,29 @@ class _ConcordanceEntryState extends State<_ConcordanceEntry> {
             },
             behavior: HitTestBehavior.opaque,
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+              padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
               child: Row(
                 children: [
-                  // Book icon
-                  Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      color: colors.accent.withValues(alpha: 0.10),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Icon(
-                      Icons.menu_book_rounded,
-                      size: 16,
-                      color: colors.accent,
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  // Reference
                   Expanded(
-                    child: Text(
-                      widget.scriptureRef,
-                      style: PulpitFonts.inter(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: colors.textPrimary,
-                      ),
-                    ),
-                  ),
-                  // Count badge
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: colors.accent.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      count == 1 ? '1 sermon' : '$count sermons',
-                      style: PulpitFonts.inter(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: colors.accent,
-                      ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          widget.scriptureRef,
+                          style: PulpitFonts.scripture(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w500,
+                            color: colors.textPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          count == 1
+                              ? 'Preached in 1 sermon'
+                              : 'Preached in $count sermons',
+                          style: PulpitType.caption(colors),
+                        ),
+                      ],
                     ),
                   ),
                   const SizedBox(width: 6),
@@ -919,7 +677,7 @@ class _ConcordanceEntryState extends State<_ConcordanceEntry> {
                     turns: _expanded ? 0.5 : 0,
                     duration: const Duration(milliseconds: 200),
                     child: Icon(
-                      Icons.expand_more_rounded,
+                      PhosphorIconsLight.caretDown,
                       color: colors.textSecondary,
                       size: 18,
                     ),
@@ -939,8 +697,8 @@ class _ConcordanceEntryState extends State<_ConcordanceEntry> {
                       Divider(
                         height: 1,
                         color: colors.border,
-                        indent: 14,
-                        endIndent: 14,
+                        indent: 16,
+                        endIndent: 16,
                       ),
                       ...widget.hits.asMap().entries.map((entry) {
                         final hit = entry.value;
