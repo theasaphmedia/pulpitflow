@@ -44,7 +44,9 @@ class BibleApiService {
 
   // ── Get a single verse or passage ──────────
   Future<ScripturePassage?> getPassage(String ref, String translation) async {
-    final cacheKey = '$ref:$translation';
+    // "v2": passages saved before verse numbers were read came back as one
+    // merged verse. The new key fetches those again instead of reusing them.
+    final cacheKey = 'v2:$ref:$translation';
 
     // 1. In-memory cache
     if (_cache.containsKey(cacheKey)) return _cache[cacheKey];
@@ -449,6 +451,20 @@ class BibleApiService {
     int startVerse,
     int endVerse,
   ) {
+    // API.Bible sends "[28] And we know… [29] For whom…" on one line.
+    // Read those markers first; the line-by-line form is the older fallback.
+    final marked = parseMarkedVerses(content)
+        .where((v) => v.verseNumber >= startVerse && v.verseNumber <= endVerse)
+        .map(
+          (v) => ScriptureVerse(
+            verseNumber: v.verseNumber,
+            text: _cleanText(v.text),
+          ),
+        )
+        .where((v) => v.text.isNotEmpty)
+        .toList();
+    if (marked.isNotEmpty) return marked;
+
     final verses = <ScriptureVerse>[];
     final lines = content.split('\n');
 
@@ -650,3 +666,16 @@ class BibleApiService {
 }
 
 final scriptureService = BibleApiService();
+
+/// Splits API.Bible text like "[28] And we know… [29] For whom…" into
+/// numbered verses. Returns an empty list when the text has no markers.
+List<ScriptureVerse> parseMarkedVerses(String content) {
+  return [
+    for (final m in RegExp(r'\[(\d+)\]\s*([^\[]+)').allMatches(content))
+      if (m.group(2)!.trim().isNotEmpty)
+        ScriptureVerse(
+          verseNumber: int.parse(m.group(1)!),
+          text: m.group(2)!.trim(),
+        ),
+  ];
+}

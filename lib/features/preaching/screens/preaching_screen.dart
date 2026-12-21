@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -20,6 +19,7 @@ import '../../../data/services/scripture_service.dart';
 import '../../../shared/state/editor_font_provider.dart';
 import '../../../shared/state/sermon_provider.dart';
 import '../../../shared/state/theme_provider.dart';
+import '../../../shared/widgets/brand.dart';
 import '../../bible/screens/bible_reader_screen.dart';
 import '../../bible/widgets/scripture_overlay.dart';
 
@@ -49,7 +49,10 @@ class _PreachingScreenState extends ConsumerState<PreachingScreen> {
   // look this screen used before.
   final Map<String, ScripturePassage?> _scripturePreviewCache = {};
 
-  Future<ScripturePassage?> _loadScripturePreview(String ref, String translation) async {
+  Future<ScripturePassage?> _loadScripturePreview(
+    String ref,
+    String translation,
+  ) async {
     final key = '$ref|$translation';
     if (_scripturePreviewCache.containsKey(key)) {
       return _scripturePreviewCache[key];
@@ -113,7 +116,9 @@ class _PreachingScreenState extends ConsumerState<PreachingScreen> {
       );
       if (sermon != null && mounted) {
         final count = sermon.blocks
-            .where((b) => !(b.type == BlockType.text && b.content.trim().isEmpty))
+            .where(
+              (b) => !(b.type == BlockType.text && b.content.trim().isEmpty),
+            )
             .length;
         setState(() => _totalContentBlocks = count);
       }
@@ -162,9 +167,11 @@ class _PreachingScreenState extends ConsumerState<PreachingScreen> {
   Color _timerColor(PulpitColors colors) {
     if (_goalMinutes == 0) return colors.textSecondary;
     final elapsed = _sermonTimer.elapsed.inMinutes;
-    if (elapsed > _goalMinutes) return const Color(0xFFEF4444);        // red
-    if (elapsed >= _goalMinutes - 3) return const Color(0xFFF97316);   // orange
-    return const Color(0xFF22C55E);                                     // green
+    if (elapsed > _goalMinutes) return colors.error;
+    if (elapsed >= _goalMinutes - 3) {
+      return colors.isDark ? const Color(0xFFF9A35C) : const Color(0xFFC2410C);
+    }
+    return colors.success;
   }
 
   // ── Brightness ───────────────────────────────────────────────────────────────
@@ -181,17 +188,47 @@ class _PreachingScreenState extends ConsumerState<PreachingScreen> {
   IconData get _brightnessIcon {
     switch (_brightnessLevelIndex) {
       case 0:
-        return Icons.brightness_3_rounded;  // dim — crescent
+        return Icons.brightness_3_rounded; // dim — crescent
       case 1:
-        return Icons.brightness_5_rounded;  // normal — half sun
+        return Icons.brightness_5_rounded; // normal — half sun
       case 2:
-        return Icons.brightness_7_rounded;  // bright — full sun
+        return Icons.brightness_7_rounded; // bright — full sun
       default:
         return Icons.brightness_5_rounded;
     }
   }
 
   // ── Scroll progress ──────────────────────────────────────────────────────────
+
+  /// Maps a 0..1 scroll fraction to a block index, weighting each block's
+  /// share of the range by its content length instead of splitting evenly
+  /// by count. A sermon with several short intro/scripture blocks followed
+  /// by one long body of text renders that long block as the vast majority
+  /// of actual scrollable height — an even 1/N split badly undercounts it,
+  /// so the reported block index (and therefore the projection screen)
+  /// barely moves while the preacher scrolls through the long block. This
+  /// was the real cause behind "projection stuck on an early block/scripture
+  /// card while the phone keeps advancing" — confirmed 2026-07-24 by
+  /// watching a live web session sit on block 2/5 while scrolling continued
+  /// through THE BLESSING's ~9000-word closing block.
+  int _weightedBlockIndex(double progress, List<SermonBlock> blocks) {
+    if (blocks.length <= 1) return 0;
+    final weights = blocks.map((b) {
+      if (b.type == BlockType.scripture) {
+        return 220.0; // rough avg. verse length
+      }
+      final len = b.content.trim().length;
+      return len == 0 ? 40.0 : len.toDouble();
+    }).toList();
+    final total = weights.fold<double>(0, (a, b) => a + b);
+    final target = progress.clamp(0.0, 1.0) * total;
+    double cumulative = 0;
+    for (var i = 0; i < weights.length; i++) {
+      cumulative += weights[i];
+      if (target <= cumulative) return i;
+    }
+    return weights.length - 1;
+  }
 
   void _updateScrollProgress() {
     if (!_scrollController.hasClients) return;
@@ -205,13 +242,15 @@ class _PreachingScreenState extends ConsumerState<PreachingScreen> {
         (s) => s.id == widget.sermonId,
         orElse: () => Sermon(title: ''),
       );
-      final contentBlocks = sermon?.blocks
-          .where((b) => !(b.type == BlockType.text && b.content.trim().isEmpty))
-          .toList() ?? [];
+      final contentBlocks =
+          sermon?.blocks
+              .where(
+                (b) => !(b.type == BlockType.text && b.content.trim().isEmpty),
+              )
+              .toList() ??
+          [];
       final total = contentBlocks.length;
-      final idx = total > 1
-          ? (progress * (total - 1)).round().clamp(0, total - 1)
-          : 0;
+      final idx = _weightedBlockIndex(progress, contentBlocks);
       setState(() {
         _scrollProgress = progress;
         _currentBlockIndex = idx;
@@ -219,7 +258,8 @@ class _PreachingScreenState extends ConsumerState<PreachingScreen> {
       });
 
       final now = DateTime.now();
-      final dueForBroadcast = _lastBroadcastAt == null ||
+      final dueForBroadcast =
+          _lastBroadcastAt == null ||
           now.difference(_lastBroadcastAt!) > const Duration(milliseconds: 150);
       _broadcastSettleTimer?.cancel();
       if (dueForBroadcast) {
@@ -250,16 +290,13 @@ class _PreachingScreenState extends ConsumerState<PreachingScreen> {
 
     // Only broadcast non-empty blocks
     final visibleBlocks = sermon.blocks
-        .where(
-          (b) => !(b.type == BlockType.text && b.content.trim().isEmpty),
-        )
+        .where((b) => !(b.type == BlockType.text && b.content.trim().isEmpty))
         .toList();
 
     if (visibleBlocks.isEmpty) return;
 
     final total = visibleBlocks.length;
-    final idx =
-        (_scrollProgress * (total - 1)).round().clamp(0, total - 1);
+    final idx = _weightedBlockIndex(_scrollProgress, visibleBlocks);
     final block = visibleBlocks[idx];
 
     preachSessionService.broadcast(
@@ -299,9 +336,7 @@ class _PreachingScreenState extends ConsumerState<PreachingScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final brightness = MediaQuery.of(context).platformBrightness;
       final pulpitTheme = ref.read(themeProvider);
-      final isDark =
-          pulpitTheme == PulpitTheme.sacredDark ||
-          pulpitTheme == PulpitTheme.graceDark;
+      final isDark = pulpitTheme.isDark;
 
       if (brightness == Brightness.dark && !isDark) {
         _showThemeSuggestion(suggestDark: true);
@@ -319,7 +354,7 @@ class _PreachingScreenState extends ConsumerState<PreachingScreen> {
         backgroundColor: colors.card,
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-        margin: const EdgeInsets.fromLTRB(16, 0, 16, 100),
+        margin: const EdgeInsets.fromLTRB(16, 0, 16, 120),
         duration: const Duration(seconds: 5),
         content: Row(
           children: [
@@ -344,14 +379,20 @@ class _PreachingScreenState extends ConsumerState<PreachingScreen> {
               onTap: () {
                 HapticFeedback.selectionClick();
                 ScaffoldMessenger.of(context).hideCurrentSnackBar();
-                ref.read(themeProvider.notifier).setTheme(
-                  suggestDark
-                      ? PulpitTheme.sacredDark
-                      : PulpitTheme.sacredLight,
-                );
+                ref
+                    .read(themeProvider.notifier)
+                    .setTheme(
+                      PulpitThemeExtension.of(
+                        ref.read(themeProvider).palette,
+                        dark: suggestDark,
+                      ),
+                    );
               },
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 6,
+                ),
                 decoration: BoxDecoration(
                   color: colors.accent,
                   borderRadius: BorderRadius.circular(8),
@@ -432,7 +473,7 @@ class _PreachingScreenState extends ConsumerState<PreachingScreen> {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(10),
           ),
-          margin: const EdgeInsets.fromLTRB(16, 0, 16, 100),
+          margin: const EdgeInsets.fromLTRB(16, 0, 16, 120),
           duration: const Duration(seconds: 2),
         ),
       );
@@ -510,9 +551,7 @@ class _PreachingScreenState extends ConsumerState<PreachingScreen> {
                   final updated = sermon.copyWith(
                     status: SermonStatus.preached,
                   );
-                  await ref
-                      .read(sermonProvider.notifier)
-                      .updateSermon(updated);
+                  await ref.read(sermonProvider.notifier).updateSermon(updated);
                   if (mounted) {
                     await _showReflectionNotes(updated);
                   }
@@ -580,7 +619,12 @@ class _PreachingScreenState extends ConsumerState<PreachingScreen> {
           physics: const AlwaysScrollableScrollPhysics(
             parent: BouncingScrollPhysics(),
           ),
-          padding: EdgeInsets.fromLTRB(24, 16, 24, MediaQuery.of(ctx).viewInsets.bottom + 32),
+          padding: EdgeInsets.fromLTRB(
+            24,
+            16,
+            24,
+            MediaQuery.of(ctx).viewInsets.bottom + 32,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -664,8 +708,7 @@ class _PreachingScreenState extends ConsumerState<PreachingScreen> {
                   ),
                   focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(14),
-                    borderSide:
-                        BorderSide(color: colors.accent, width: 1.5),
+                    borderSide: BorderSide(color: colors.accent, width: 1.5),
                   ),
                   contentPadding: const EdgeInsets.all(16),
                 ),
@@ -708,8 +751,7 @@ class _PreachingScreenState extends ConsumerState<PreachingScreen> {
                       style: ElevatedButton.styleFrom(
                         backgroundColor: colors.accent,
                         foregroundColor: _onAccent(colors.accent),
-                        padding:
-                            const EdgeInsets.symmetric(vertical: 14),
+                        padding: const EdgeInsets.symmetric(vertical: 14),
                         shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(14),
                         ),
@@ -760,10 +802,26 @@ class _PreachingScreenState extends ConsumerState<PreachingScreen> {
           backgroundColor: colors.background,
           body: ColorFiltered(
             colorFilter: ColorFilter.matrix([
-              _brightness, 0, 0, 0, 0,
-              0, _brightness, 0, 0, 0,
-              0, 0, _brightness, 0, 0,
-              0, 0, 0, 1, 0,
+              _brightness,
+              0,
+              0,
+              0,
+              0,
+              0,
+              _brightness,
+              0,
+              0,
+              0,
+              0,
+              0,
+              _brightness,
+              0,
+              0,
+              0,
+              0,
+              0,
+              1,
+              0,
             ]),
             child: Stack(
               children: [
@@ -773,57 +831,26 @@ class _PreachingScreenState extends ConsumerState<PreachingScreen> {
                   child: _buildSermonContent(sermon, colors),
                 ),
 
-                // ── Timer chip — top-left, always visible ───────────────────
+                // ── Header: timer, section, Bible, progress ────────────────
                 Positioned(
-                  top: MediaQuery.of(context).padding.top + 12,
-                  left: 16,
-                  child: _buildTimerChip(colors),
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: _buildHeader(colors),
                 ),
 
-                // ── Bible button — top-right, always visible ────────────────
-                Positioned(
-                  top: MediaQuery.of(context).padding.top + 8,
-                  right: 16,
-                  child: _buildBibleChip(colors),
-                ),
-
-                // ── Progress bar — segmented, always at very bottom ─────────
+                // ── Bottom controls — fade on tap ───────────────────────────
                 Positioned(
                   bottom: 0,
                   left: 0,
                   right: 0,
-                  child: _buildProgressBar(colors),
-                ),
-
-                // ── Block counter badge — fades with controls ───────────────
-                if (_totalContentBlocks > 1)
-                  Positioned(
-                    top: MediaQuery.of(context).padding.top + 12,
-                    left: 0,
-                    right: 0,
-                    child: AnimatedOpacity(
-                      opacity: _controlsVisible ? 1.0 : 0.0,
-                      duration: const Duration(milliseconds: 280),
-                      child: IgnorePointer(
-                        ignoring: !_controlsVisible,
-                        child: Center(
-                          child: _buildBlockCounterBadge(colors),
-                        ),
-                      ),
-                    ),
-                  ),
-
-                // ── Bottom pill — fades on tap ──────────────────────────────
-                Positioned(
-                  bottom: 16,
-                  left: 60,
-                  right: 60,
                   child: AnimatedOpacity(
                     opacity: _controlsVisible ? 1.0 : 0.0,
-                    duration: const Duration(milliseconds: 280),
+                    duration: PulpitMotion.slow,
+                    curve: PulpitMotion.curve,
                     child: IgnorePointer(
                       ignoring: !_controlsVisible,
-                      child: _buildBottomPill(sermon, colors),
+                      child: _buildBottomControls(sermon, colors),
                     ),
                   ),
                 ),
@@ -837,116 +864,216 @@ class _PreachingScreenState extends ConsumerState<PreachingScreen> {
 
   // ── Progress bar ─────────────────────────────────────────────────────────────
 
-  Widget _buildProgressBar(PulpitColors colors) {
-    const barHeight = 3.0;
+  Widget _buildHeader(PulpitColors colors) {
+    final top = MediaQuery.of(context).padding.top;
     final total = _totalContentBlocks;
+    final timerCol = _projectionEnabled ? colors.success : _timerColor(colors);
+    final overGoal =
+        _goalMinutes > 0 && _sermonTimer.elapsed.inMinutes > _goalMinutes;
 
-    // Use segmented bar when ≤ 20 blocks, solid fill beyond that
-    if (total > 1 && total <= 20) {
-      return SizedBox(
-        height: barHeight,
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final segGap = 2.0;
-            final totalGap = segGap * (total - 1);
-            final segWidth = (constraints.maxWidth - totalGap) / total;
-            return Row(
-              children: List.generate(total, (i) {
-                final filled = i <= _currentBlockIndex;
-                return Padding(
-                  padding: EdgeInsets.only(right: i < total - 1 ? segGap : 0),
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 220),
-                    width: segWidth,
-                    height: barHeight,
-                    decoration: BoxDecoration(
-                      color: filled
-                          ? colors.accent.withValues(alpha: 0.75)
-                          : colors.border.withValues(alpha: 0.25),
-                      borderRadius: BorderRadius.circular(1.5),
+    return DecoratedBox(
+      // Fades the scrolling manuscript out beneath the header.
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            colors.background,
+            colors.background,
+            colors.background.withValues(alpha: 0),
+          ],
+          stops: const [0, 0.72, 1],
+        ),
+      ),
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(20, top + 12, 16, 22),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Semantics(
+                    label: 'Time preaching $_timerDisplay',
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _timerDisplay,
+                          style:
+                              PulpitFonts.inter(
+                                fontSize: 26,
+                                fontWeight: FontWeight.w600,
+                                color: overGoal ? timerCol : colors.textPrimary,
+                                height: 1.1,
+                              ).copyWith(
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                        ),
+                        const SizedBox(height: 2),
+                        Row(
+                          children: [
+                            if (_goalMinutes > 0 || _projectionEnabled) ...[
+                              Container(
+                                width: 6,
+                                height: 6,
+                                decoration: BoxDecoration(
+                                  color: timerCol,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                            ],
+                            Flexible(
+                              child: Text(
+                                _headerSubtitle(total),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: PulpitFonts.inter(
+                                  fontSize: 12,
+                                  color: colors.textSecondary,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
                   ),
-                );
-              }),
-            );
-          },
+                ),
+                const SizedBox(width: 12),
+                _roundButton(
+                  colors: colors,
+                  icon: Icons.menu_book_outlined,
+                  label: 'Open Bible',
+                  onTap: _openBibleReader,
+                ),
+              ],
+            ),
+            if (total > 1) ...[
+              const SizedBox(height: 14),
+              _buildProgress(colors, total),
+            ],
+          ],
         ),
+      ),
+    );
+  }
+
+  String _headerSubtitle(int total) {
+    final parts = <String>[];
+    if (_projectionEnabled) {
+      parts.add('On screen');
+    } else if (_goalMinutes > 0) {
+      parts.add('of $_goalMinutes min');
+    }
+    final passages = _scripturePosition();
+    if (passages != null) parts.add(passages);
+    return parts.isEmpty ? 'Preaching' : parts.join(' \u00B7 ');
+  }
+
+  /// "Scripture 2 of 4": which passage the preacher is on or heading to.
+  /// Plain text between passages is not counted as its own section.
+  String? _scripturePosition() {
+    final sermon = ref
+        .read(sermonProvider)
+        .value
+        ?.where((s) => s.id == widget.sermonId)
+        .firstOrNull;
+    if (sermon == null) return null;
+    final content = sermon.blocks
+        .where((b) => !(b.type == BlockType.text && b.content.trim().isEmpty))
+        .toList();
+    final total = content.where((b) => b.type == BlockType.scripture).length;
+    if (total == 0) return null;
+    final upTo = (_currentBlockIndex + 1).clamp(0, content.length);
+    final seen = content
+        .take(upTo)
+        .where((b) => b.type == BlockType.scripture)
+        .length;
+    return 'Scripture ${seen.clamp(1, total)} of $total';
+  }
+
+  Widget _buildProgress(PulpitColors colors, int total) {
+    // Segments for short sermons; a smooth bar once segments get too thin.
+    if (total <= 20) {
+      return Row(
+        children: [
+          for (var i = 0; i < total; i++) ...[
+            if (i > 0) const SizedBox(width: 4),
+            Expanded(
+              child: AnimatedContainer(
+                duration: PulpitMotion.standard,
+                curve: PulpitMotion.curve,
+                height: 3,
+                decoration: BoxDecoration(
+                  color: i <= _currentBlockIndex
+                      ? colors.accent
+                      : colors.border,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+          ],
+        ],
       );
     }
-
-    // Fallback: smooth linear bar
-    return SizedBox(
-      height: barHeight,
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(2),
       child: LinearProgressIndicator(
         value: _scrollProgress,
-        minHeight: barHeight,
-        backgroundColor: colors.border.withValues(alpha: 0.2),
-        valueColor: AlwaysStoppedAnimation<Color>(
-          colors.accent.withValues(alpha: 0.65),
+        minHeight: 3,
+        backgroundColor: colors.border,
+        valueColor: AlwaysStoppedAnimation<Color>(colors.accent),
+      ),
+    );
+  }
+
+  Widget _roundButton({
+    required PulpitColors colors,
+    required IconData icon,
+    required String label,
+    required VoidCallback onTap,
+    Color? foreground,
+    Color? background,
+    Color? borderColor,
+    double size = 48,
+  }) {
+    return Tooltip(
+      message: label,
+      child: Semantics(
+        button: true,
+        label: label,
+        excludeSemantics: true,
+        child: Material(
+          color: background ?? colors.card,
+          shape: CircleBorder(
+            side: BorderSide(color: borderColor ?? colors.border),
+          ),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: () {
+              HapticFeedback.lightImpact();
+              onTap();
+            },
+            child: SizedBox(
+              width: size,
+              height: size,
+              child: Icon(
+                icon,
+                size: 20,
+                color: foreground ?? colors.textPrimary,
+              ),
+            ),
+          ),
         ),
       ),
     );
   }
 
   // ── Block counter badge ───────────────────────────────────────────────────────
-
-  Widget _buildBlockCounterBadge(PulpitColors colors) {
-    final current = _currentBlockIndex + 1;
-    final total = _totalContentBlocks;
-    final pct = total > 0 ? (current / total * 100).round() : 0;
-
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(20),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
-          decoration: BoxDecoration(
-            color: colors.surface.withValues(alpha: 0.60),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: colors.border.withValues(alpha: 0.35),
-              width: 0.5,
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.menu_rounded,
-                size: 11,
-                color: colors.textSecondary,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                'Block $current of $total',
-                style: PulpitFonts.inter(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: colors.textSecondary,
-                ),
-              ),
-              const SizedBox(width: 8),
-              Container(
-                width: 1,
-                height: 10,
-                color: colors.border.withValues(alpha: 0.5),
-              ),
-              const SizedBox(width: 8),
-              Text(
-                '$pct%',
-                style: PulpitFonts.inter(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: colors.accent,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
 
   Widget _buildLoadingScreen(PulpitColors colors) {
     return Scaffold(
@@ -972,234 +1099,86 @@ class _PreachingScreenState extends ConsumerState<PreachingScreen> {
 
   // ── Timer chip — top-left, always visible ───────────────────────────────────
 
-  Widget _buildTimerChip(PulpitColors colors) {
-    final timerCol = _projectionEnabled
-        ? const Color(0xFF4CAF50)
-        : _timerColor(colors);
-    final isOverGoal = _goalMinutes > 0 &&
-        _sermonTimer.elapsed.inMinutes > _goalMinutes;
-
-    return _frostedChip(
-      colors: colors,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (_projectionEnabled) ...[
-            // Pulsing green dot + cast icon when projecting
-            Container(
-              width: 6,
-              height: 6,
-              decoration: const BoxDecoration(
-                color: Color(0xFF4CAF50),
-                shape: BoxShape.circle,
-              ),
-            ),
-            const SizedBox(width: 5),
-            const Icon(
-              Icons.cast_connected_rounded,
-              size: 11,
-              color: Color(0xFF4CAF50),
-            ),
-            const SizedBox(width: 5),
-          ] else if (isOverGoal) ...[
-            Icon(
-              Icons.warning_amber_rounded,
-              size: 11,
-              color: timerCol,
-            ),
-            const SizedBox(width: 4),
-          ] else ...[
-            Icon(
-              Icons.timer_outlined,
-              size: 11,
-              color: timerCol.withValues(alpha: 0.8),
-            ),
-            const SizedBox(width: 4),
-          ],
-          Text(
-            _timerDisplay,
-            style: PulpitFonts.inter(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: timerCol,
-              letterSpacing: 0.8,
-            ),
-          ),
-          // Goal indicator: show "/MM:00" when goal is set
-          if (_goalMinutes > 0 && !_projectionEnabled) ...[
-            Text(
-              '/${_goalMinutes.toString().padLeft(2, '0')}:00',
-              style: PulpitFonts.inter(
-                fontSize: 10,
-                fontWeight: FontWeight.w400,
-                color: timerCol.withValues(alpha: 0.6),
-                letterSpacing: 0.5,
-              ),
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-
   // ── Bible chip — top-right, always visible ───────────────────────────────────
-
-  Widget _buildBibleChip(PulpitColors colors) {
-    return GestureDetector(
-      onTap: _openBibleReader,
-      child: _frostedChip(
-        colors: colors,
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.auto_stories_rounded,
-              size: 13,
-              color: colors.accent,
-            ),
-            const SizedBox(width: 5),
-            Text(
-              'Bible',
-              style: PulpitFonts.inter(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                color: colors.accent,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 
   // ── Shared frosted glass chip shell ─────────────────────────────────────────
 
-  Widget _frostedChip({
-    required PulpitColors colors,
-    required Widget child,
-  }) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(20),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
-          decoration: BoxDecoration(
-            color: colors.surface.withValues(alpha: 0.6),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: colors.border.withValues(alpha: 0.4),
-              width: 0.5,
-            ),
-          ),
-          child: child,
-        ),
-      ),
-    );
-  }
-
   // ── Bottom pill — ← | ⚙ | End (frosted, toggles with controls) ─────────────
 
-  Widget _buildBottomPill(Sermon sermon, PulpitColors colors) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(24),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-          decoration: BoxDecoration(
-            color: colors.surface.withValues(alpha: 0.72),
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(
-              color: colors.border.withValues(alpha: 0.45),
-              width: 0.5,
-            ),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-            children: [
-              // ← Back
-              _pillButton(
-                icon: Icons.arrow_back_ios_rounded,
-                label: 'Back',
-                colors: colors,
-                onTap: () => context.pop(),
-              ),
-
-              _pillDivider(colors),
-
-              // ⚙ Settings
-              _pillButton(
-                icon: Icons.tune_rounded,
-                label: 'Settings',
-                colors: colors,
-                onTap: () => _showPreachSettings(sermon, colors),
-              ),
-
-              _pillDivider(colors),
-
-              // 🔴 End
-              _pillButton(
-                icon: Icons.mic_off_rounded,
-                label: 'End',
-                colors: colors,
-                iconColor: colors.error,
-                labelColor: colors.error,
-                onTap: () => _endSermon(sermon),
-              ),
-            ],
-          ),
+  Widget _buildBottomControls(Sermon sermon, PulpitColors colors) {
+    final bottom = MediaQuery.of(context).padding.bottom;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.bottomCenter,
+          end: Alignment.topCenter,
+          colors: [
+            colors.background,
+            colors.background,
+            colors.background.withValues(alpha: 0),
+          ],
+          stops: const [0, 0.6, 1],
         ),
       ),
-    );
-  }
-
-  Widget _pillButton({
-    required IconData icon,
-    required String label,
-    required PulpitColors colors,
-    required VoidCallback onTap,
-    Color? iconColor,
-    Color? labelColor,
-  }) {
-    final ic = iconColor ?? colors.textSecondary;
-    final lc = labelColor ?? colors.textSecondary;
-    return GestureDetector(
-      onTap: () {
-        // Generalized here — covers Back/Settings/End in one place. End
-        // gets the heavier tier since it exits the live preaching session;
-        // Back/Settings are ordinary navigation.
-        HapticFeedback.lightImpact();
-        if (label == 'End') HapticFeedback.mediumImpact();
-        onTap();
-      },
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
+        padding: EdgeInsets.fromLTRB(20, 32, 20, bottom + 16),
+        child: Row(
           children: [
-            Icon(icon, size: 18, color: ic),
-            const SizedBox(height: 3),
-            Text(
-              label,
-              style: PulpitFonts.inter(
-                fontSize: 9,
-                fontWeight: FontWeight.w600,
-                color: lc,
-                letterSpacing: 0.3,
+            _roundButton(
+              colors: colors,
+              icon: Icons.arrow_back_rounded,
+              label: 'Back to sermon',
+              size: 56,
+              onTap: () => context.pop(),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: SizedBox(
+                height: 56,
+                child: OutlinedButton.icon(
+                  onPressed: () {
+                    HapticFeedback.lightImpact();
+                    _showPreachSettings(sermon, colors);
+                  },
+                  icon: const Icon(Icons.tune_rounded, size: 18),
+                  label: const Text('Settings'),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: colors.textPrimary,
+                    backgroundColor: colors.card,
+                    side: BorderSide(color: colors.border),
+                    shape: const StadiumBorder(),
+                    textStyle: PulpitFonts.inter(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            SizedBox(
+              height: 56,
+              child: FilledButton(
+                onPressed: () {
+                  HapticFeedback.mediumImpact();
+                  _endSermon(sermon);
+                },
+                style: FilledButton.styleFrom(
+                  backgroundColor: colors.error.withValues(alpha: 0.14),
+                  foregroundColor: colors.error,
+                  shape: const StadiumBorder(),
+                  padding: const EdgeInsets.symmetric(horizontal: 22),
+                  textStyle: PulpitFonts.inter(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                child: const Text('End'),
               ),
             ),
           ],
         ),
       ),
-    );
-  }
-
-  Widget _pillDivider(PulpitColors colors) {
-    return Container(
-      width: 0.5,
-      height: 28,
-      color: colors.border.withValues(alpha: 0.5),
     );
   }
 
@@ -1222,9 +1201,7 @@ class _PreachingScreenState extends ConsumerState<PreachingScreen> {
         builder: (ctx, setSheet) => Container(
           decoration: BoxDecoration(
             color: colors.surface,
-            borderRadius: const BorderRadius.vertical(
-              top: Radius.circular(24),
-            ),
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
           ),
           constraints: BoxConstraints(
             maxHeight: MediaQuery.of(ctx).size.height * 0.9,
@@ -1237,549 +1214,533 @@ class _PreachingScreenState extends ConsumerState<PreachingScreen> {
           ),
           child: SingleChildScrollView(
             child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              // Handle
-              Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: colors.border,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-              const SizedBox(height: 20),
-              Text(
-                'Preaching Settings',
-                style: PulpitFonts.cormorantGaramond(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w600,
-                  color: colors.textPrimary,
-                ),
-              ),
-              const SizedBox(height: 24),
-
-              // ── Font size ──────────────────────────────────
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 14,
-                ),
-                decoration: BoxDecoration(
-                  color: colors.card,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: colors.border),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.format_size_rounded,
-                      size: 16,
-                      color: colors.accent,
-                    ),
-                    const SizedBox(width: 10),
-                    Text(
-                      'Font Size',
-                      style: PulpitFonts.inter(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w500,
-                        color: colors.textPrimary,
-                      ),
-                    ),
-                    const Spacer(),
-                    // A−
-                    GestureDetector(
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        final v = (_fontSize - 2).clamp(16.0, 40.0);
-                        setState(() => _fontSize = v);
-                        setSheet(() {});
-                        _saveFontSize(v);
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: colors.background,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: colors.border),
-                        ),
-                        child: Icon(
-                          Icons.text_decrease_rounded,
-                          size: 16,
-                          color: colors.textSecondary,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    Text(
-                      '${_fontSize.toInt()}',
-                      style: PulpitFonts.inter(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                        color: colors.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(width: 12),
-                    // A+
-                    GestureDetector(
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        final v = (_fontSize + 2).clamp(16.0, 40.0);
-                        setState(() => _fontSize = v);
-                        setSheet(() {});
-                        _saveFontSize(v);
-                      },
-                      child: Container(
-                        padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(
-                          color: colors.background,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: colors.border),
-                        ),
-                        child: Icon(
-                          Icons.text_increase_rounded,
-                          size: 16,
-                          color: colors.textSecondary,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 10),
-
-              // ── Brightness ─────────────────────────────────
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 14,
-                ),
-                decoration: BoxDecoration(
-                  color: colors.card,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: colors.border),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      _brightnessIcon,
-                      size: 16,
-                      color: colors.accent,
-                    ),
-                    const SizedBox(width: 10),
-                    Text(
-                      'Brightness',
-                      style: PulpitFonts.inter(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w500,
-                        color: colors.textPrimary,
-                      ),
-                    ),
-                    const Spacer(),
-                    // Three level buttons
-                    ...List.generate(3, (i) {
-                      final labels = ['Dim', 'Normal', 'Bright'];
-                      final isSelected = _brightnessLevelIndex == i;
-                      return GestureDetector(
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          setState(() => _brightnessLevelIndex = i);
-                          setSheet(() {});
-                        },
-                        child: Container(
-                          margin: const EdgeInsets.only(left: 6),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: isSelected
-                                ? colors.accent
-                                : colors.background,
-                            borderRadius: BorderRadius.circular(8),
-                            border: Border.all(
-                              color: isSelected
-                                  ? colors.accent
-                                  : colors.border,
-                            ),
-                          ),
-                          child: Text(
-                            labels[i],
-                            style: PulpitFonts.inter(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: isSelected
-                                  ? _onAccent(colors.accent)
-                                  : colors.textSecondary,
-                            ),
-                          ),
-                        ),
-                      );
-                    }),
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: 10),
-
-              // ── Project to screen ──────────────────────────
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 14,
-                ),
-                decoration: BoxDecoration(
-                  color: colors.card,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(
-                    color: _projectionEnabled
-                        ? const Color(0xFF4CAF50)
-                        : colors.border,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                // Handle
+                Container(
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: colors.border,
+                    borderRadius: BorderRadius.circular(2),
                   ),
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(
-                          _projectionEnabled
-                              ? Icons.cast_connected_rounded
-                              : Icons.cast_rounded,
-                          size: 16,
-                          color: _projectionEnabled
-                              ? const Color(0xFF4CAF50)
-                              : colors.accent,
-                        ),
-                        const SizedBox(width: 10),
-                        Text(
-                          'Project to Screen',
-                          style: PulpitFonts.inter(
-                            fontSize: 14,
-                            fontWeight: FontWeight.w500,
-                            color: colors.textPrimary,
-                          ),
-                        ),
-                        const Spacer(),
-                        Transform.scale(
-                          scale: 0.82,
-                          child: Switch(
-                            value: _projectionEnabled,
-                            activeThumbColor: const Color(0xFF4CAF50),
-                            onChanged: (val) async {
-                              HapticFeedback.selectionClick();
-                              if (val) {
-                                final code =
-                                    await preachSessionService.startSession();
-                                setState(() {
-                                  _projectionEnabled = true;
-                                  _sessionCode = code;
-                                });
-                                setSheet(() {});
-                                // Immediately send the current state
-                                _broadcastCurrentState();
-                              } else {
-                                await preachSessionService.stopSession();
-                                setState(() {
-                                  _projectionEnabled = false;
-                                  _sessionCode = '';
-                                });
-                                setSheet(() {});
-                              }
-                            },
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (_projectionEnabled &&
-                        _sessionCode.isNotEmpty) ...[
-                      const SizedBox(height: 10),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
-                        ),
-                        decoration: BoxDecoration(
-                          color: colors.background,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: colors.border),
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(
-                              Icons.wifi_tethering_rounded,
-                              size: 14,
-                              color: Color(0xFF4CAF50),
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              'Code: ',
-                              style: PulpitFonts.inter(
-                                fontSize: 13,
-                                color: colors.textSecondary,
-                              ),
-                            ),
-                            Text(
-                              _sessionCode,
-                              style: PulpitFonts.inter(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w800,
-                                color: colors.accent,
-                                letterSpacing: 4,
-                              ),
-                            ),
-                            const Spacer(),
-                            // Real share sheet — sends the full join link
-                            // (buildProjectionJoinLink) so the projectionist
-                            // taps a link instead of having the 6 characters
-                            // read aloud and re-typed by hand.
-                            GestureDetector(
-                              onTap: () {
-                                HapticFeedback.lightImpact();
-                                SharePlus.instance.share(
-                                  ShareParams(
-                                    text:
-                                        'Connect to the sermon projection: '
-                                        '${buildProjectionJoinLink(_sessionCode)}',
-                                  ),
-                                );
-                              },
-                              child: Icon(
-                                Icons.ios_share_rounded,
-                                size: 16,
-                                color: colors.textSecondary,
-                              ),
-                            ),
-                            const SizedBox(width: 14),
-                            GestureDetector(
-                              onTap: () {
-                                HapticFeedback.lightImpact();
-                                Clipboard.setData(
-                                  ClipboardData(text: _sessionCode),
-                                );
-                                ScaffoldMessenger.of(context)
-                                    .showSnackBar(
-                                  SnackBar(
-                                    content: Text(
-                                      'Code $_sessionCode copied',
-                                      style: PulpitFonts.inter(
-                                        color: colors.background,
-                                      ),
-                                    ),
-                                    backgroundColor: colors.accent,
-                                    behavior: SnackBarBehavior.floating,
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius:
-                                          BorderRadius.circular(10),
-                                    ),
-                                    margin: const EdgeInsets.fromLTRB(
-                                      16,
-                                      0,
-                                      16,
-                                      100,
-                                    ),
-                                    duration: const Duration(seconds: 2),
-                                  ),
-                                );
-                              },
-                              child: Icon(
-                                Icons.copy_rounded,
-                                size: 16,
-                                color: colors.textSecondary,
-                              ),
-                            ),
-                          ],
-                        ),
+                const SizedBox(height: 20),
+                Text(
+                  'Preaching Settings',
+                  style: PulpitFonts.cormorantGaramond(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w600,
+                    color: colors.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 24),
+
+                // ── Font size ──────────────────────────────────
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.card,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: colors.border),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.format_size_rounded,
+                        size: 16,
+                        color: colors.accent,
                       ),
-                      const SizedBox(height: 6),
+                      const SizedBox(width: 10),
                       Text(
-                        'Share the link or code with your projectionist',
+                        'Font Size',
                         style: PulpitFonts.inter(
-                          fontSize: 11,
-                          color: colors.textSecondary,
-                          fontStyle: FontStyle.italic,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                          color: colors.textPrimary,
                         ),
                       ),
-                      const SizedBox(height: 12),
-                      // Same-room handoff alternative to reading the code
-                      // aloud — scan instead of type. Kept small/inline
-                      // since the sheet is already scrollable (see the
-                      // isScrollControlled fix above).
-                      Center(
+                      const Spacer(),
+                      // A−
+                      GestureDetector(
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          final v = (_fontSize - 2).clamp(16.0, 40.0);
+                          setState(() => _fontSize = v);
+                          setSheet(() {});
+                          _saveFontSize(v);
+                        },
                         child: Container(
-                          padding: const EdgeInsets.all(10),
+                          padding: const EdgeInsets.all(8),
                           decoration: BoxDecoration(
-                            color: Colors.white,
-                            borderRadius: BorderRadius.circular(12),
+                            color: colors.background,
+                            borderRadius: BorderRadius.circular(8),
                             border: Border.all(color: colors.border),
                           ),
-                          child: QrImageView(
-                            data: buildProjectionJoinLink(_sessionCode),
-                            size: 96,
-                            backgroundColor: Colors.white,
+                          child: Icon(
+                            Icons.text_decrease_rounded,
+                            size: 16,
+                            color: colors.textSecondary,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Text(
+                        '${_fontSize.toInt()}',
+                        style: PulpitFonts.inter(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: colors.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      // A+
+                      GestureDetector(
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          final v = (_fontSize + 2).clamp(16.0, 40.0);
+                          setState(() => _fontSize = v);
+                          setSheet(() {});
+                          _saveFontSize(v);
+                        },
+                        child: Container(
+                          padding: const EdgeInsets.all(8),
+                          decoration: BoxDecoration(
+                            color: colors.background,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: colors.border),
+                          ),
+                          child: Icon(
+                            Icons.text_increase_rounded,
+                            size: 16,
+                            color: colors.textSecondary,
                           ),
                         ),
                       ),
                     ],
-                  ],
+                  ),
                 ),
-              ),
+                const SizedBox(height: 10),
 
-              const SizedBox(height: 10),
-
-              // ── Timer goal ─────────────────────────────────
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 14,
-                ),
-                decoration: BoxDecoration(
-                  color: colors.card,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: colors.border),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.flag_rounded,
-                          size: 16,
-                          color: colors.accent,
+                // ── Brightness ─────────────────────────────────
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.card,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: colors.border),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(_brightnessIcon, size: 16, color: colors.accent),
+                      const SizedBox(width: 10),
+                      Text(
+                        'Brightness',
+                        style: PulpitFonts.inter(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w500,
+                          color: colors.textPrimary,
                         ),
-                        const SizedBox(width: 10),
-                        Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Sermon Goal',
-                              style: PulpitFonts.inter(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w500,
-                                color: colors.textPrimary,
+                      ),
+                      const Spacer(),
+                      // Three level buttons
+                      ...List.generate(3, (i) {
+                        final labels = ['Dim', 'Normal', 'Bright'];
+                        final isSelected = _brightnessLevelIndex == i;
+                        return GestureDetector(
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            setState(() => _brightnessLevelIndex = i);
+                            setSheet(() {});
+                          },
+                          child: Container(
+                            margin: const EdgeInsets.only(left: 6),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isSelected
+                                  ? colors.accent
+                                  : colors.background,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(
+                                color: isSelected
+                                    ? colors.accent
+                                    : colors.border,
                               ),
                             ),
-                            Text(
-                              _goalMinutes == 0
-                                  ? 'No goal set'
-                                  : '$_goalMinutes min target',
+                            child: Text(
+                              labels[i],
                               style: PulpitFonts.inter(
                                 fontSize: 11,
-                                color: colors.textSecondary,
+                                fontWeight: FontWeight.w600,
+                                color: isSelected
+                                    ? _onAccent(colors.accent)
+                                    : colors.textSecondary,
                               ),
                             ),
-                          ],
-                        ),
-                        const Spacer(),
-                        // −5 button
-                        GestureDetector(
-                          onTap: _goalMinutes > 0
-                              ? () {
-                                  HapticFeedback.selectionClick();
-                                  final v =
-                                      (_goalMinutes - 5).clamp(0, 90);
-                                  setState(() => _goalMinutes = v);
-                                  setSheet(() {});
-                                  _saveGoal(v);
-                                }
-                              : null,
-                          child: Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: _goalMinutes > 0
-                                  ? colors.background
-                                  : colors.background.withValues(
-                                      alpha: 0.5,
-                                    ),
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: colors.border),
-                            ),
-                            child: Icon(
-                              Icons.remove_rounded,
-                              size: 14,
-                              color: _goalMinutes > 0
-                                  ? colors.textSecondary
-                                  : colors.textSecondary
-                                      .withValues(alpha: 0.3),
-                            ),
                           ),
-                        ),
-                        const SizedBox(width: 10),
-                        SizedBox(
-                          width: 44,
-                          child: Text(
-                            _goalMinutes == 0
-                                ? 'Off'
-                                : '$_goalMinutes',
-                            textAlign: TextAlign.center,
-                            style: PulpitFonts.inter(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w700,
-                              color: _goalMinutes == 0
-                                  ? colors.textSecondary
-                                  : colors.accent,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 10),
-                        // +5 button
-                        GestureDetector(
-                          onTap: _goalMinutes < 90
-                              ? () {
-                                  HapticFeedback.selectionClick();
-                                  final v = _goalMinutes == 0
-                                      ? 15
-                                      : (_goalMinutes + 5).clamp(5, 90);
-                                  setState(() => _goalMinutes = v);
-                                  setSheet(() {});
-                                  _saveGoal(v);
-                                }
-                              : null,
-                          child: Container(
-                            padding: const EdgeInsets.all(8),
-                            decoration: BoxDecoration(
-                              color: colors.background,
-                              borderRadius: BorderRadius.circular(8),
-                              border: Border.all(color: colors.border),
-                            ),
-                            child: Icon(
-                              Icons.add_rounded,
-                              size: 14,
-                              color: _goalMinutes < 90
-                                  ? colors.textSecondary
-                                  : colors.textSecondary
-                                      .withValues(alpha: 0.3),
-                            ),
-                          ),
-                        ),
-                      ],
+                        );
+                      }),
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: 10),
+
+                // ── Project to screen ──────────────────────────
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.card,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(
+                      color: _projectionEnabled
+                          ? const Color(0xFF4CAF50)
+                          : colors.border,
                     ),
-                    // Color legend — only when goal is set
-                    if (_goalMinutes > 0) ...[
-                      const SizedBox(height: 10),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                       Row(
                         children: [
-                          _goalDot(const Color(0xFF22C55E), 'On track'),
-                          const SizedBox(width: 12),
-                          _goalDot(
-                            const Color(0xFFF97316),
-                            'Within 3 min',
+                          Icon(
+                            _projectionEnabled
+                                ? Icons.cast_connected_rounded
+                                : Icons.cast_rounded,
+                            size: 16,
+                            color: _projectionEnabled
+                                ? const Color(0xFF4CAF50)
+                                : colors.accent,
                           ),
-                          const SizedBox(width: 12),
-                          _goalDot(
-                            const Color(0xFFEF4444),
-                            'Over goal',
+                          const SizedBox(width: 10),
+                          Text(
+                            'Project to Screen',
+                            style: PulpitFonts.inter(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w500,
+                              color: colors.textPrimary,
+                            ),
+                          ),
+                          const Spacer(),
+                          Transform.scale(
+                            scale: 0.82,
+                            child: Switch(
+                              value: _projectionEnabled,
+                              activeThumbColor: const Color(0xFF4CAF50),
+                              onChanged: (val) async {
+                                HapticFeedback.selectionClick();
+                                if (val) {
+                                  final code = await preachSessionService
+                                      .startSession();
+                                  setState(() {
+                                    _projectionEnabled = true;
+                                    _sessionCode = code;
+                                  });
+                                  setSheet(() {});
+                                  // Immediately send the current state
+                                  _broadcastCurrentState();
+                                } else {
+                                  await preachSessionService.stopSession();
+                                  setState(() {
+                                    _projectionEnabled = false;
+                                    _sessionCode = '';
+                                  });
+                                  setSheet(() {});
+                                }
+                              },
+                            ),
                           ),
                         ],
                       ),
+                      if (_projectionEnabled && _sessionCode.isNotEmpty) ...[
+                        const SizedBox(height: 10),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colors.background,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: colors.border),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.wifi_tethering_rounded,
+                                size: 14,
+                                color: Color(0xFF4CAF50),
+                              ),
+                              const SizedBox(width: 8),
+                              Text(
+                                'Code: ',
+                                style: PulpitFonts.inter(
+                                  fontSize: 13,
+                                  color: colors.textSecondary,
+                                ),
+                              ),
+                              Text(
+                                _sessionCode,
+                                style: PulpitFonts.inter(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w800,
+                                  color: colors.accent,
+                                  letterSpacing: 4,
+                                ),
+                              ),
+                              const Spacer(),
+                              // Real share sheet — sends the full join link
+                              // (buildProjectionJoinLink) so the projectionist
+                              // taps a link instead of having the 6 characters
+                              // read aloud and re-typed by hand.
+                              GestureDetector(
+                                onTap: () {
+                                  HapticFeedback.lightImpact();
+                                  SharePlus.instance.share(
+                                    ShareParams(
+                                      text:
+                                          'Connect to the sermon projection: '
+                                          '${buildProjectionJoinLink(_sessionCode)}',
+                                    ),
+                                  );
+                                },
+                                child: Icon(
+                                  Icons.ios_share_rounded,
+                                  size: 16,
+                                  color: colors.textSecondary,
+                                ),
+                              ),
+                              const SizedBox(width: 14),
+                              GestureDetector(
+                                onTap: () {
+                                  HapticFeedback.lightImpact();
+                                  Clipboard.setData(
+                                    ClipboardData(text: _sessionCode),
+                                  );
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        'Code $_sessionCode copied',
+                                        style: PulpitFonts.inter(
+                                          color: colors.background,
+                                        ),
+                                      ),
+                                      backgroundColor: colors.accent,
+                                      behavior: SnackBarBehavior.floating,
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(10),
+                                      ),
+                                      margin: const EdgeInsets.fromLTRB(
+                                        16,
+                                        0,
+                                        16,
+                                        100,
+                                      ),
+                                      duration: const Duration(seconds: 2),
+                                    ),
+                                  );
+                                },
+                                child: Icon(
+                                  Icons.copy_rounded,
+                                  size: 16,
+                                  color: colors.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          'Share the link or code with your projectionist',
+                          style: PulpitFonts.inter(
+                            fontSize: 11,
+                            color: colors.textSecondary,
+                            fontStyle: FontStyle.italic,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        // Same-room handoff alternative to reading the code
+                        // aloud — scan instead of type. Kept small/inline
+                        // since the sheet is already scrollable (see the
+                        // isScrollControlled fix above).
+                        Center(
+                          child: Container(
+                            padding: const EdgeInsets.all(10),
+                            decoration: BoxDecoration(
+                              color: Colors.white,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: colors.border),
+                            ),
+                            child: QrImageView(
+                              data: buildProjectionJoinLink(_sessionCode),
+                              size: 96,
+                              backgroundColor: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
-              ),
 
-              const SizedBox(height: 6),
-            ],
+                const SizedBox(height: 10),
+
+                // ── Timer goal ─────────────────────────────────
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 14,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.card,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: colors.border),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.flag_rounded,
+                            size: 16,
+                            color: colors.accent,
+                          ),
+                          const SizedBox(width: 10),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Sermon Goal',
+                                style: PulpitFonts.inter(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w500,
+                                  color: colors.textPrimary,
+                                ),
+                              ),
+                              Text(
+                                _goalMinutes == 0
+                                    ? 'No goal set'
+                                    : '$_goalMinutes min target',
+                                style: PulpitFonts.inter(
+                                  fontSize: 11,
+                                  color: colors.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const Spacer(),
+                          // −5 button
+                          GestureDetector(
+                            onTap: _goalMinutes > 0
+                                ? () {
+                                    HapticFeedback.selectionClick();
+                                    final v = (_goalMinutes - 5).clamp(0, 90);
+                                    setState(() => _goalMinutes = v);
+                                    setSheet(() {});
+                                    _saveGoal(v);
+                                  }
+                                : null,
+                            child: Container(
+                              padding: const EdgeInsets.all(8),
+                              decoration: BoxDecoration(
+                                color: _goalMinutes > 0
+                                    ? colors.background
+                                    : colors.background.withValues(alpha: 0.5),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: colors.border),
+                              ),
+                              child: Icon(
+                                Icons.remove_rounded,
+                                size: 14,
+                                color: _goalMinutes > 0
+                                    ? colors.textSecondary
+                                    : colors.textSecondary.withValues(
+                                        alpha: 0.3,
+                                      ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          SizedBox(
+                            width: 44,
+                            child: Text(
+                              _goalMinutes == 0 ? 'Off' : '$_goalMinutes',
+                              textAlign: TextAlign.center,
+                              style: PulpitFonts.inter(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                                color: _goalMinutes == 0
+                                    ? colors.textSecondary
+                                    : colors.accent,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          // +5 button
+                          GestureDetector(
+                            onTap: _goalMinutes < 90
+                                ? () {
+                                    HapticFeedback.selectionClick();
+                                    final v = _goalMinutes == 0
+                                        ? 15
+                                        : (_goalMinutes + 5).clamp(5, 90);
+                                    setState(() => _goalMinutes = v);
+                                    setSheet(() {});
+                                    _saveGoal(v);
+                                  }
+                                : null,
+                            child: Container(
+                              padding: const EdgeInsets.all(8),
+                              decoration: BoxDecoration(
+                                color: colors.background,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(color: colors.border),
+                              ),
+                              child: Icon(
+                                Icons.add_rounded,
+                                size: 14,
+                                color: _goalMinutes < 90
+                                    ? colors.textSecondary
+                                    : colors.textSecondary.withValues(
+                                        alpha: 0.3,
+                                      ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      // Color legend — only when goal is set
+                      if (_goalMinutes > 0) ...[
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            _goalDot(const Color(0xFF22C55E), 'On track'),
+                            const SizedBox(width: 12),
+                            _goalDot(const Color(0xFFF97316), 'Within 3 min'),
+                            const SizedBox(width: 12),
+                            _goalDot(const Color(0xFFEF4444), 'Over goal'),
+                          ],
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+
+                const SizedBox(height: 6),
+              ],
             ),
           ),
         ),
@@ -1821,48 +1782,40 @@ class _PreachingScreenState extends ConsumerState<PreachingScreen> {
       controller: _scrollController,
       physics: const ClampingScrollPhysics(),
       padding: EdgeInsets.fromLTRB(
-        28,
-        MediaQuery.of(context).padding.top + 28,
-        28,
-        160, // room for bottom pill
+        24,
+        MediaQuery.of(context).padding.top + 116, // below the header
+        24,
+        180, // room for the bottom controls
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
             sermon.title,
-            style: PulpitFonts.cormorantGaramond(
-              fontSize: _fontSize + 10,
-              fontWeight: FontWeight.w700,
-              color: colors.textPrimary,
-              height: 1.2,
-            ),
+            style: PulpitType.headline(colors, size: _fontSize + 16),
           ).animate().fadeIn(duration: 500.ms).slideY(begin: 0.1, end: 0),
           const SizedBox(height: 8),
+          const SizedBox(height: 14),
           Container(
-            width: 48,
-            height: 2,
+            width: 56,
+            height: 3,
             decoration: BoxDecoration(
-              color: colors.accent,
-              borderRadius: BorderRadius.circular(1),
-              boxShadow: [
-                BoxShadow(
-                  color: colors.accent.withValues(alpha: 0.4),
-                  blurRadius: 6,
-                ),
-              ],
+              gradient: colors.chromeGradient,
+              borderRadius: BorderRadius.circular(2),
             ),
           ),
-          const SizedBox(height: 36),
+          const SizedBox(height: 32),
           ...sermon.blocks.asMap().entries.map((entry) {
             final index = entry.key;
             final block = entry.value;
             final delay = Duration(milliseconds: 100 + index * 50);
 
             if (block.type == BlockType.text) {
-              return _buildTextBlock(block, colors, editorFont)
-                  .animate()
-                  .fadeIn(duration: 500.ms, delay: delay);
+              return _buildTextBlock(
+                block,
+                colors,
+                editorFont,
+              ).animate().fadeIn(duration: 500.ms, delay: delay);
             } else {
               return _buildScriptureChip(
                     block,
@@ -1901,12 +1854,9 @@ class _PreachingScreenState extends ConsumerState<PreachingScreen> {
     );
   }
 
-  /// Full-width "quoted passage" card — matches the editor's redesigned
-  /// scripture block (see sermon_editor_screen.dart _buildInlineScriptureChip)
-  /// so a scripture reads the same connected, manuscript-style way in both
-  /// draft and preach mode, instead of the old floating reference-only pill.
-  /// Verse text scales with the live font-size control so it stays legible
-  /// at pulpit reading distance.
+  /// Scripture gets the stage: a Living Light panel the width of the
+  /// screen, the reference as a light headline, every verse numbered in
+  /// large Literata. Your words around it stay in your notes font.
   Widget _buildScriptureChip(
     SermonBlock block,
     String defaultTranslation,
@@ -1914,117 +1864,181 @@ class _PreachingScreenState extends ConsumerState<PreachingScreen> {
   ) {
     final scriptureRef = block.scriptureRef ?? block.content;
     final translation = block.translation ?? defaultTranslation;
+    final palette = ref.read(themeProvider).palette;
+    final split = scriptureRef.lastIndexOf(' ');
+    final bookPart = split > 0 ? scriptureRef.substring(0, split) : scriptureRef;
+    final numberPart = split > 0
+        ? scriptureRef.substring(split + 1).replaceAll('-', '–')
+        : '';
+    final canProject = _projectionEnabled && preachSessionService.isActive;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 14),
-      child: GestureDetector(
-        onTap: () => _openOverlay(scriptureRef, translation),
-        child: Container(
-          width: double.infinity,
-          padding: const EdgeInsets.fromLTRB(20, 16, 18, 18),
-          decoration: BoxDecoration(
-            color: colors.chipBackground,
-            borderRadius: BorderRadius.circular(16),
-            border: Border(
-              left: BorderSide(color: colors.accent, width: 4),
+      padding: const EdgeInsets.symmetric(vertical: 18),
+      child: LivingLight(
+        palette: palette,
+        radius: 20,
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'READ ALOUD',
+                    style: PulpitType.eyebrow(LivingLight.inkSoft),
+                  ),
+                ),
+                Text(
+                  translation,
+                  style: PulpitType.eyebrow(LivingLight.inkSoft),
+                ),
+              ],
             ),
-            boxShadow: [
-              BoxShadow(
-                color: colors.accent.withValues(alpha: 0.2),
-                blurRadius: 16,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
+            const SizedBox(height: 8),
+            Text.rich(
+              TextSpan(
                 children: [
-                  Icon(
-                    Icons.format_quote_rounded,
-                    size: (_fontSize - 4).clamp(14.0, 28.0),
-                    color: colors.accent,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      scriptureRef,
-                      style: PulpitFonts.inter(
-                        fontSize: (_fontSize - 6).clamp(12.0, 30.0),
-                        fontWeight: FontWeight.w700,
-                        color: colors.accent,
-                        letterSpacing: 0.3,
+                  TextSpan(text: numberPart.isEmpty ? bookPart : '$bookPart '),
+                  if (numberPart.isNotEmpty)
+                    TextSpan(
+                      text: numberPart,
+                      style: PulpitFonts.scripture(
+                        fontStyle: FontStyle.italic,
+                        color: LivingLight.tones(palette).glow,
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 10),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: colors.accent.withValues(alpha: 0.2),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      translation,
-                      style: PulpitFonts.inter(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                        color: colors.accent,
-                        letterSpacing: 0.5,
-                      ),
-                    ),
-                  ),
                 ],
               ),
-              const SizedBox(height: 10),
-              FutureBuilder<ScripturePassage?>(
-                future: _loadScripturePreview(scriptureRef, translation),
-                builder: (ctx, snap) {
-                  final text = snap.data?.verses
-                      .map((v) => v.text.trim())
-                      .join(' ')
-                      .trim();
-                  if (text == null || text.isEmpty) {
-                    // Loading / offline / unavailable — never leave the
-                    // pulpit view blank; the reference alone is still
-                    // fully usable, matching the screen's prior behavior.
-                    return snap.connectionState == ConnectionState.waiting
-                        ? SizedBox(
-                            height: _fontSize,
-                            child: Align(
-                              alignment: Alignment.centerLeft,
-                              child: SizedBox(
-                                width: 16,
-                                height: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: colors.accent.withValues(alpha: 0.5),
-                                ),
-                              ),
-                            ),
-                          )
-                        : const SizedBox.shrink();
-                  }
-                  return Text(
-                    '“$text”',
-                    style: PulpitFonts.cormorantGaramond(
-                      fontSize: _fontSize,
-                      fontStyle: FontStyle.italic,
-                      color: colors.textPrimary,
-                      height: 1.45,
-                    ),
-                  );
-                },
+              style: PulpitFonts.display(
+                fontSize: _fontSize + 8,
+                fontWeight: FontWeight.w300,
+                height: 1.1,
+                letterSpacing: -0.4,
+                color: LivingLight.ink,
               ),
-            ],
-          ),
+            ),
+            const SizedBox(height: 14),
+            FutureBuilder<ScripturePassage?>(
+              future: _loadScripturePreview(scriptureRef, translation),
+              builder: (ctx, snap) {
+                final verses = snap.data?.verses ?? const <ScriptureVerse>[];
+                if (verses.isEmpty) {
+                  return snap.connectionState == ConnectionState.waiting
+                      ? const LinearProgressIndicator(minHeight: 2)
+                      : Text(
+                          'Passage text unavailable offline. Read from your Bible.',
+                          style: PulpitType.caption(
+                            colors,
+                          ).copyWith(color: LivingLight.inkSoft),
+                        );
+                }
+                return Text.rich(
+                  TextSpan(
+                    children: [
+                      for (final v in verses) ...[
+                        TextSpan(
+                          text: '${v.verseNumber} ',
+                          style: PulpitFonts.inter(
+                            fontSize: (_fontSize * 0.55).clamp(11.0, 22.0),
+                            fontWeight: FontWeight.w700,
+                            color: LivingLight.tones(palette).glow,
+                          ),
+                        ),
+                        TextSpan(text: '${v.text.trim()} '),
+                      ],
+                    ],
+                  ),
+                  style: PulpitFonts.scripture(
+                    fontSize: _fontSize + 3,
+                    height: 1.5,
+                    color: LivingLight.ink,
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: 16),
+            Row(
+              children: [
+                if (canProject) ...[
+                  Expanded(
+                    child: FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFFF1EBDF),
+                        foregroundColor: const Color(0xFF17130C),
+                        minimumSize: const Size(0, 46),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        textStyle: PulpitFonts.inter(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      onPressed: () => _projectScripture(block, translation),
+                      child: const Text('Show on Screen'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                Expanded(
+                  child: OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: LivingLight.ink,
+                      minimumSize: const Size(0, 46),
+                      side: BorderSide(
+                        color: LivingLight.ink.withValues(alpha: 0.25),
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      textStyle: PulpitFonts.inter(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    onPressed: () => _openOverlay(scriptureRef, translation),
+                    child: const Text('Other Translations'),
+                  ),
+                ),
+              ],
+            ),
+          ],
         ),
       ),
+    );
+  }
+
+  /// Sends this passage to the media desk now, ahead of the scroll position.
+  void _projectScripture(SermonBlock block, String translation) {
+    HapticFeedback.mediumImpact();
+    final sermon = ref
+        .read(sermonProvider)
+        .value
+        ?.where((s) => s.id == widget.sermonId)
+        .firstOrNull;
+    if (sermon == null) return;
+    final visible = sermon.blocks
+        .where((b) => !(b.type == BlockType.text && b.content.trim().isEmpty))
+        .toList();
+    final idx = visible.indexWhere((b) => b.id == block.id);
+    preachSessionService.broadcast(
+      PreachPayload(
+        sermonId: sermon.id,
+        sermonTitle: sermon.title,
+        seriesName: sermon.series,
+        blockIndex: idx < 0 ? 0 : idx,
+        totalBlocks: visible.length,
+        blockText: block.content,
+        scriptureRef: block.scriptureRef,
+        translation: translation,
+        isScripture: true,
+        fontSize: _fontSize,
+      ),
+    );
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('${block.scriptureRef ?? 'Scripture'} is on screen')),
     );
   }
 }

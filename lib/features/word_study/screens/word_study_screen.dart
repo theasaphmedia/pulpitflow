@@ -2,11 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/router/app_router.dart' show kPulpitPreview;
 import '../../../core/theme/app_theme.dart';
 import '../../../data/services/word_study_service.dart';
 import '../../../shared/state/theme_provider.dart';
+import '../../../shared/widgets/brand.dart';
 
 class WordStudyScreen extends ConsumerStatefulWidget {
   /// If launched from the editor/reader, a word can be pre-filled.
@@ -48,6 +51,7 @@ class _WordStudyScreenState extends ConsumerState<WordStudyScreen> {
 
   Future<void> _loadRecent() async {
     final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
     setState(() {
       _recentSearches = prefs.getStringList(_kRecentKey) ?? [];
     });
@@ -84,192 +88,229 @@ class _WordStudyScreenState extends ConsumerState<WordStudyScreen> {
         });
       }
     } catch (e) {
+      // Design preview builds only: with no backend, show a sample study
+      // for "agape" so the result layout can be checked.
+      if (kPulpitPreview && word.toLowerCase() == 'agape' && mounted) {
+        setState(() {
+          _result = WordStudyResult.fromJson(_kPreviewAgape);
+          _loading = false;
+        });
+        return;
+      }
       if (mounted) {
         setState(() {
-          _error = e.toString().replaceFirst('Exception: ', '');
+          _error = _friendlyError(e);
           _loading = false;
         });
       }
     }
   }
 
+  /// Plain words for the pastor; never a raw exception or server address.
+  static String _friendlyError(Object e) {
+    final raw = e.toString();
+    final offline = RegExp(
+      r'fetch|socket|network|connection|timed? ?out|uri=|host',
+      caseSensitive: false,
+    ).hasMatch(raw);
+    if (offline) return 'We couldn’t reach the study service.';
+    final message = raw.replaceFirst('Exception: ', '').trim();
+    return message.length > 120 || message.isEmpty
+        ? 'Something went wrong on our side.'
+        : message;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final pulpitTheme = ref.watch(themeProvider);
-    final colors = PulpitColors.of(pulpitTheme);
+    final theme = ref.watch(themeProvider);
+    final colors = PulpitColors.of(theme);
+    final palette = theme.palette;
 
     return Scaffold(
       backgroundColor: colors.background,
-      appBar: AppBar(
-        backgroundColor: colors.background,
-        elevation: 0,
-        // Word Study is now a bottom-nav tab root as well as still being
-        // reachable via a push from VOTD History — only show a back arrow
-        // when there's actually something to pop back to.
-        leading: context.canPop()
-            ? IconButton(
-                onPressed: () {
-                  HapticFeedback.lightImpact();
-                  context.pop();
-                },
-                icon: Icon(
-                  Icons.arrow_back_ios_rounded,
-                  color: colors.textSecondary,
-                  size: 20,
+      body: SafeArea(
+        child: Column(
+          children: [
+            _buildTopBar(colors),
+            Expanded(
+              child: ListView(
+                // A fresh list per view, so each opens at the top.
+                key: ValueKey(_result?.word ?? (_error != null ? '!' : '')),
+                physics: const AlwaysScrollableScrollPhysics(
+                  parent: BouncingScrollPhysics(),
                 ),
-                tooltip: 'Back',
-              )
-            : null,
-        title: Text(
-          'Word Study',
-          style: PulpitFonts.cormorantGaramond(
-            fontSize: 22,
-            fontWeight: FontWeight.w700,
-            color: colors.textPrimary,
-          ),
+                keyboardDismissBehavior:
+                    ScrollViewKeyboardDismissBehavior.onDrag,
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 48),
+                children: [
+                  if (_result == null && !_loading && _error == null) ...[
+                    Text.rich(
+                      TextSpan(
+                        children: [
+                          const TextSpan(text: 'Beneath the\n'),
+                          TextSpan(
+                            text: 'English',
+                            style: PulpitType.accentItalic(colors, size: 36),
+                          ),
+                        ],
+                      ),
+                      style: PulpitType.headline(colors, size: 36),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      'Type a word or phrase to see the Hebrew or Greek behind it: the root, what it meant then, and how to preach it now.',
+                      style: PulpitType.label(colors),
+                    ),
+                    const SizedBox(height: 18),
+                  ],
+                  _buildSearchField(colors),
+                  const SizedBox(height: 22),
+                  if (_loading)
+                    _buildLoading(colors)
+                  else if (_error != null)
+                    _buildError(colors)
+                  else if (_result != null)
+                    ..._buildResult(colors, palette, _result!)
+                  else
+                    ..._buildStart(colors, palette),
+                ],
+              ),
+            ),
+          ],
         ),
-        actions: [
-          if (_result != null)
+      ),
+    );
+  }
+
+  Widget _buildTopBar(PulpitColors colors) {
+    final canPop = context.canPop();
+    return Padding(
+      padding: EdgeInsets.fromLTRB(canPop ? 4 : 20, 4, 4, 0),
+      child: Row(
+        children: [
+          if (canPop)
             IconButton(
+              tooltip: 'Back',
+              onPressed: () {
+                HapticFeedback.lightImpact();
+                context.pop();
+              },
+              icon: Icon(
+                PhosphorIconsLight.caretLeft,
+                size: 22,
+                color: colors.textPrimary,
+              ),
+            ),
+          Expanded(
+            child: Text(
+              'WORD STUDY · HEBREW & GREEK',
+              style: PulpitType.eyebrow(colors.textSecondary),
+            ),
+          ),
+          if (_result != null) ...[
+            IconButton(
+              tooltip: 'New study',
+              onPressed: _reset,
+              icon: Icon(
+                PhosphorIconsLight.magnifyingGlass,
+                size: 22,
+                color: colors.textPrimary,
+              ),
+            ),
+            IconButton(
+              tooltip: 'Copy study',
               onPressed: () {
                 HapticFeedback.lightImpact();
                 _copyResult();
               },
               icon: Icon(
-                Icons.copy_rounded,
-                color: colors.textSecondary,
-                size: 20,
+                PhosphorIconsLight.copy,
+                size: 22,
+                color: colors.textPrimary,
               ),
-              tooltip: 'Copy study',
             ),
-        ],
-      ),
-      body: Column(
-        children: [
-          _buildSearchBar(colors),
-          Expanded(
-            child: _loading
-                ? _buildLoading(colors)
-                : _error != null
-                ? _buildError(colors)
-                : _result != null
-                ? _buildResult(colors, _result!)
-                : _buildEmpty(colors),
-          ),
+          ] else
+            const SizedBox(height: 48),
         ],
       ),
     );
   }
 
-  // ── Search bar ───────────────────────────────────────────────────────────
+  void _reset() {
+    HapticFeedback.selectionClick();
+    _searchCtrl.clear();
+    setState(() {
+      _result = null;
+      _error = null;
+    });
+    _focusNode.requestFocus();
+  }
 
-  Widget _buildSearchBar(PulpitColors colors) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-      decoration: BoxDecoration(
-        color: colors.background,
-        border: Border(
-          bottom: BorderSide(color: colors.border.withValues(alpha: 0.4)),
-        ),
+  void _studyWord(String word) {
+    HapticFeedback.selectionClick();
+    _searchCtrl.text = word;
+    _search();
+  }
+
+  // ── Search field ─────────────────────────────────────────────────────────
+
+  Widget _buildSearchField(PulpitColors colors) {
+    final hasText = _searchCtrl.text.trim().isNotEmpty;
+    return TextField(
+      controller: _searchCtrl,
+      focusNode: _focusNode,
+      textInputAction: TextInputAction.search,
+      autocorrect: false,
+      onSubmitted: (_) => _search(),
+      onChanged: (_) => setState(() {}),
+      style: PulpitFonts.inter(
+        fontSize: 17,
+        fontWeight: FontWeight.w500,
+        color: colors.textPrimary,
       ),
-      child: Row(
-        children: [
-          Expanded(
-            child: TextField(
-              controller: _searchCtrl,
-              focusNode: _focusNode,
-              style: PulpitFonts.cormorantGaramond(
-                fontSize: 18,
-                color: colors.textPrimary,
-              ),
-              textCapitalization: TextCapitalization.none,
-              onSubmitted: (_) => _search(),
-              decoration: InputDecoration(
-                // Was 'e.g. grace  •  world in John 3:16' — that plus the
-                // prefix icon and a serif font at 17px was too long for a
-                // 360dp phone and clipped mid-word. Shortened so it
-                // reliably fits on one line without truncating.
-                hintText: 'e.g. grace  •  John 3:16',
-                hintStyle: PulpitFonts.cormorantGaramond(
-                  fontSize: 17,
-                  color: colors.textSecondary.withValues(alpha: 0.5),
-                  fontStyle: FontStyle.italic,
-                ),
-                prefixIcon: Icon(
-                  Icons.search_rounded,
-                  color: colors.accent,
-                  size: 20,
-                ),
-                suffixIcon: _searchCtrl.text.isNotEmpty
-                    ? IconButton(
-                        onPressed: () {
-                          HapticFeedback.selectionClick();
-                          _searchCtrl.clear();
-                          setState(() {
-                            _result = null;
-                            _error = null;
-                          });
-                        },
-                        icon: Icon(
-                          Icons.close_rounded,
-                          size: 16,
-                          color: colors.textSecondary,
-                        ),
-                        tooltip: 'Clear',
-                      )
-                    : null,
-                filled: true,
-                fillColor: colors.card,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: BorderSide(color: colors.border),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: BorderSide(color: colors.border),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  borderSide: BorderSide(color: colors.accent, width: 2),
-                ),
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 12,
-                ),
-              ),
-              onChanged: (_) => setState(() {}),
-            ),
-          ),
-          const SizedBox(width: 10),
-          GestureDetector(
-            onTap: () {
-              HapticFeedback.mediumImpact();
-              _search();
-            },
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 13),
-              decoration: BoxDecoration(
-                color: colors.accent,
-                borderRadius: BorderRadius.circular(14),
-                boxShadow: [
-                  BoxShadow(
-                    color: colors.accent.withValues(alpha: 0.35),
-                    blurRadius: 10,
-                    offset: const Offset(0, 4),
+      decoration: InputDecoration(
+        hintText: 'grace, or “world in John 3:16”…',
+        hintStyle: PulpitFonts.inter(fontSize: 16, color: colors.textSecondary),
+        prefixIcon: Icon(
+          PhosphorIconsLight.magnifyingGlass,
+          size: 20,
+          color: colors.textPrimary,
+        ),
+        suffixIcon: hasText
+            ? Padding(
+                padding: const EdgeInsets.all(6),
+                child: IconButton.filled(
+                  tooltip: 'Study this word',
+                  style: IconButton.styleFrom(
+                    backgroundColor: colors.isDark
+                        ? const Color(0xFFF1EBDF)
+                        : colors.textPrimary,
+                    foregroundColor: colors.isDark
+                        ? const Color(0xFF17130C)
+                        : colors.background,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
                   ),
-                ],
-              ),
-              child: Text(
-                'Study',
-                style: PulpitFonts.inter(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w700,
-                  color: colors.background,
+                  onPressed: () {
+                    HapticFeedback.mediumImpact();
+                    _search();
+                  },
+                  icon: const Icon(PhosphorIconsLight.arrowRight, size: 18),
                 ),
-              ),
-            ),
-          ),
-        ],
+              )
+            : null,
+        filled: true,
+        fillColor: colors.card,
+        contentPadding: const EdgeInsets.symmetric(vertical: 16),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: colors.border),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: colors.accent, width: 1.4),
+        ),
       ),
     );
   }
@@ -277,19 +318,22 @@ class _WordStudyScreenState extends ConsumerState<WordStudyScreen> {
   // ── States ───────────────────────────────────────────────────────────────
 
   Widget _buildLoading(PulpitColors colors) {
-    return Center(
+    return Padding(
+      padding: const EdgeInsets.only(top: 40),
       child: Column(
-        mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          CircularProgressIndicator(color: colors.accent),
-          const SizedBox(height: 20),
-          Text(
-            'Searching the ancient texts...',
-            style: PulpitFonts.cormorantGaramond(
-              fontSize: 18,
-              color: colors.textSecondary,
-              fontStyle: FontStyle.italic,
+          SizedBox(
+            width: 22,
+            height: 22,
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              color: colors.accent,
             ),
+          ),
+          const SizedBox(height: 16),
+          Text(
+            'Reading the Hebrew and Greek…',
+            style: PulpitType.label(colors),
           ),
         ],
       ),
@@ -297,260 +341,266 @@ class _WordStudyScreenState extends ConsumerState<WordStudyScreen> {
   }
 
   Widget _buildError(PulpitColors colors) {
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.error_outline_rounded, size: 48, color: colors.error),
-            const SizedBox(height: 16),
-            Text(
-              'Something went wrong',
-              style: PulpitFonts.inter(
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-                color: colors.textPrimary,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              _error ?? 'Unknown error',
-              style: PulpitFonts.inter(
-                fontSize: 13,
-                color: colors.textSecondary,
-                height: 1.6,
-              ),
-              textAlign: TextAlign.center,
-            ),
-            const SizedBox(height: 24),
-            GestureDetector(
-              onTap: () {
-                HapticFeedback.lightImpact();
-                _search();
-              },
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 24,
-                  vertical: 12,
-                ),
-                decoration: BoxDecoration(
-                  color: colors.accent,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  'Try again',
-                  style: PulpitFonts.inter(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: colors.background,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildEmpty(PulpitColors colors) {
-    return SingleChildScrollView(
-      physics: const AlwaysScrollableScrollPhysics(
-        parent: BouncingScrollPhysics(),
-      ),
-      padding: const EdgeInsets.all(20),
+    return Padding(
+      padding: const EdgeInsets.only(top: 24),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Intro card
-          Container(
-            padding: const EdgeInsets.all(20),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  colors.accent.withValues(alpha: 0.12),
-                  colors.accent.withValues(alpha: 0.04),
-                ],
-              ),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: colors.accent.withValues(alpha: 0.2)),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Text(
-                      'αβγ',
-                      style: PulpitFonts.inter(
-                        fontSize: 22,
-                        color: colors.accent,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Text(
-                      'Biblical Lexicon',
-                      style: PulpitFonts.inter(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w700,
-                        color: colors.textPrimary,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  'Type any word or phrase to uncover its original Hebrew, Aramaic, or Greek meaning — the root, the depth, and the preacher\'s insight hidden in the original text.',
-                  style: PulpitFonts.cormorantGaramond(
-                    fontSize: 16,
-                    color: colors.textSecondary,
-                    height: 1.7,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 24),
-
-          // Tip banner
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-            decoration: BoxDecoration(
-              color: colors.accent.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: colors.accent.withValues(alpha: 0.2)),
-            ),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(
-                  Icons.tips_and_updates_rounded,
-                  size: 15,
-                  color: colors.accent,
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Search a word, a phrase, or add a verse — e.g. '
-                    '"world in John 3:16" to get the exact meaning in that passage.',
-                    style: PulpitFonts.inter(
-                      fontSize: 12,
-                      color: colors.textSecondary,
-                      height: 1.5,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 20),
-
-          // Example searches
-          Text(
-            'TRY THESE',
-            style: PulpitFonts.inter(
-              fontSize: 10,
-              fontWeight: FontWeight.w700,
-              color: colors.textSecondary,
-              letterSpacing: 1.2,
-            ),
-          ),
+          Icon(PhosphorIconsLight.warningCircle, size: 36, color: colors.error),
           const SizedBox(height: 12),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            children: [
-              'agape',
-              'logos',
-              'hesed',
-              'shalom',
-              'grace',
-              'world in John 3:16',
-              'faith',
-              'blood in Hebrews 9:22',
-              'covenant',
-              'repentance',
-            ].map((w) => _exampleChip(colors, w)).toList(),
+          Text(
+            'This study didn’t finish',
+            style: PulpitFonts.inter(
+              fontSize: 17,
+              fontWeight: FontWeight.w700,
+              color: colors.textPrimary,
+            ),
           ),
-
-          if (_recentSearches.isNotEmpty) ...[
-            const SizedBox(height: 28),
-            Text(
-              'RECENT',
-              style: PulpitFonts.inter(
-                fontSize: 10,
+          const SizedBox(height: 6),
+          Text(
+            '${_error ?? 'Something went wrong.'} Check your connection, then try again.',
+            textAlign: TextAlign.center,
+            style: PulpitType.label(colors),
+          ),
+          const SizedBox(height: 18),
+          FilledButton(
+            style: FilledButton.styleFrom(
+              backgroundColor: colors.isDark
+                  ? const Color(0xFFF1EBDF)
+                  : colors.textPrimary,
+              foregroundColor: colors.isDark
+                  ? const Color(0xFF17130C)
+                  : colors.background,
+              minimumSize: const Size(0, 46),
+              padding: const EdgeInsets.symmetric(horizontal: 22),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+              textStyle: PulpitFonts.inter(
+                fontSize: 14,
                 fontWeight: FontWeight.w700,
-                color: colors.textSecondary,
-                letterSpacing: 1.2,
               ),
             ),
-            const SizedBox(height: 12),
-            ..._recentSearches.map((w) => _recentItem(colors, w)),
-          ],
+            onPressed: () {
+              HapticFeedback.lightImpact();
+              _search();
+            },
+            child: const Text('Try Again'),
+          ),
         ],
       ),
     );
   }
 
-  Widget _exampleChip(PulpitColors colors, String word) {
-    return GestureDetector(
-      onTap: () {
-        HapticFeedback.selectionClick();
-        _searchCtrl.text = word;
-        _search();
-      },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+  // Four words a pastor reaches for, shown in their own script.
+  static const _starters = [
+    ('ἀγάπη', 'agape', 'Self-giving love', 'GREEK'),
+    ('λόγος', 'logos', 'The Word', 'GREEK'),
+    ('חֶסֶד', 'hesed', 'Covenant kindness', 'HEBREW'),
+    ('שָׁלוֹם', 'shalom', 'Peace made whole', 'HEBREW'),
+  ];
+
+  List<Widget> _buildStart(PulpitColors colors, PulpitPalette palette) {
+    final t = BlockTones.of(palette);
+    return [
+      Container(
+        padding: const EdgeInsets.fromLTRB(10, 12, 10, 10),
         decoration: BoxDecoration(
-          color: colors.card,
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: colors.border),
+          color: t.block,
+          borderRadius: BorderRadius.circular(14),
         ),
-        child: Text(
-          word,
-          style: PulpitFonts.cormorantGaramond(
-            fontSize: 16,
-            color: colors.accent,
-            fontWeight: FontWeight.w600,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(6, 0, 6, 10),
+              child: Text(
+                'WORDS WORTH A SERMON',
+                style: PulpitType.eyebrow(t.onBlock),
+              ),
+            ),
+            GridView.count(
+              crossAxisCount: 2,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              mainAxisSpacing: 8,
+              crossAxisSpacing: 8,
+              childAspectRatio: 1.05,
+              children: [
+                for (final w in _starters)
+                  Material(
+                    color: t.tile,
+                    borderRadius: BorderRadius.circular(8),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: () => _studyWord(w.$2),
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(w.$4, style: PulpitType.eyebrow(t.tileSoft)),
+                            const Spacer(),
+                            Text(
+                              w.$1,
+                              maxLines: 1,
+                              style: PulpitFonts.scripture(
+                                fontSize: 26,
+                                color: t.tileText,
+                                height: 1.1,
+                              ),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              w.$2,
+                              style: PulpitFonts.scripture(
+                                fontSize: 13,
+                                fontStyle: FontStyle.italic,
+                                color: t.ring,
+                              ),
+                            ),
+                            Text(
+                              w.$3,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: PulpitFonts.inter(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: t.tileSoft,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+      const SizedBox(height: 26),
+      Text('IN A VERSE', style: PulpitType.eyebrow(colors.textSecondary)),
+      const SizedBox(height: 10),
+      for (final q in const ['world in John 3:16', 'blood in Hebrews 9:22'])
+        Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: _rowButton(colors, q, PhosphorIconsLight.bookOpen),
+        ),
+      const SizedBox(height: 18),
+      Text('MORE TO STUDY', style: PulpitType.eyebrow(colors.textSecondary)),
+      const SizedBox(height: 10),
+      Wrap(
+        spacing: 6,
+        runSpacing: 6,
+        children: [
+          for (final w in const [
+            'grace',
+            'faith',
+            'covenant',
+            'repentance',
+            'glory',
+            'righteousness',
+          ])
+            _chip(colors, w),
+        ],
+      ),
+      if (_recentSearches.isNotEmpty) ...[
+        const SizedBox(height: 26),
+        Text('RECENT', style: PulpitType.eyebrow(colors.textSecondary)),
+        const SizedBox(height: 6),
+        for (final w in _recentSearches)
+          InkWell(
+            borderRadius: BorderRadius.circular(10),
+            onTap: () => _studyWord(w),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 2),
+              child: Row(
+                children: [
+                  Icon(
+                    PhosphorIconsLight.clockCounterClockwise,
+                    size: 18,
+                    color: colors.textSecondary,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      w,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: PulpitFonts.inter(
+                        fontSize: 15,
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                  ),
+                  Icon(
+                    PhosphorIconsLight.arrowUpLeft,
+                    size: 16,
+                    color: colors.textSecondary,
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ],
+    ];
+  }
+
+  Widget _rowButton(PulpitColors colors, String text, IconData icon) {
+    return Material(
+      color: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: colors.border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => _studyWord(text),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 14, 12, 14),
+          child: Row(
+            children: [
+              Icon(icon, size: 18, color: colors.accent),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Text(
+                  text,
+                  style: PulpitFonts.inter(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: colors.textPrimary,
+                  ),
+                ),
+              ),
+              Icon(
+                PhosphorIconsLight.caretRight,
+                size: 16,
+                color: colors.textSecondary,
+              ),
+            ],
           ),
         ),
       ),
     );
   }
 
-  Widget _recentItem(PulpitColors colors, String word) {
-    return InkWell(
-      onTap: () {
-        HapticFeedback.selectionClick();
-        _searchCtrl.text = word;
-        _search();
-      },
+  Widget _chip(PulpitColors colors, String word, {VoidCallback? onTap}) {
+    return Material(
+      color: colors.card,
       borderRadius: BorderRadius.circular(10),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
-        child: Row(
-          children: [
-            Icon(Icons.history_rounded, size: 16, color: colors.textSecondary),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Text(
-                word,
-                style: PulpitFonts.inter(fontSize: 14, color: colors.textPrimary),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap ?? () => _studyWord(word),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+          child: Text(
+            word,
+            style: PulpitFonts.inter(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: colors.textPrimary,
             ),
-            const SizedBox(width: 8),
-            Icon(
-              Icons.north_west_rounded,
-              size: 14,
-              color: colors.textSecondary.withValues(alpha: 0.5),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -558,326 +608,202 @@ class _WordStudyScreenState extends ConsumerState<WordStudyScreen> {
 
   // ── Result ───────────────────────────────────────────────────────────────
 
-  Widget _buildResult(PulpitColors colors, WordStudyResult r) {
-    return SingleChildScrollView(
-      physics: const AlwaysScrollableScrollPhysics(
-        parent: BouncingScrollPhysics(),
-      ),
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 40),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Hero card
-          _buildHeroCard(colors, r),
-          const SizedBox(height: 16),
+  List<Widget> _buildResult(
+    PulpitColors colors,
+    PulpitPalette palette,
+    WordStudyResult r,
+  ) {
+    final glow = LivingLight.tones(palette).glow;
+    final t = BlockTones.of(palette);
+    final meta = [
+      r.originalLanguage,
+      if (r.strongsNumber.isNotEmpty) r.strongsNumber,
+    ].join(' · ').toUpperCase();
 
-          // Full definition
-          _buildSection(
-            colors,
-            icon: Icons.auto_stories_rounded,
-            title: 'Definition',
-            child: Text(
-              r.fullDefinition,
-              style: PulpitFonts.cormorantGaramond(
-                fontSize: 17,
-                color: colors.textPrimary,
-                height: 1.8,
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-
-          // Theological significance
-          _buildSection(
-            colors,
-            icon: Icons.lightbulb_rounded,
-            title: 'Theological Significance',
-            accent: true,
-            child: Text(
-              r.theologicalSignificance,
-              style: PulpitFonts.cormorantGaramond(
-                fontSize: 17,
-                color: colors.textPrimary,
-                height: 1.8,
-              ),
-            ),
-          ),
-          const SizedBox(height: 12),
-
-          // Preacher's insight
-          _buildSection(
-            colors,
-            icon: Icons.record_voice_over_rounded,
-            title: "Preacher's Insight",
-            child: Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: colors.accent.withValues(alpha: 0.08),
-                borderRadius: BorderRadius.circular(12),
-                border: Border.all(color: colors.accent.withValues(alpha: 0.2)),
-              ),
-              child: Text(
-                '"${r.preachersInsight}"',
-                style: PulpitFonts.cormorantGaramond(
-                  fontSize: 18,
-                  color: colors.textPrimary,
-                  height: 1.7,
-                  fontStyle: FontStyle.italic,
+    return [
+      LivingLight(
+        palette: palette,
+        radius: 16,
+        padding: const EdgeInsets.fromLTRB(20, 18, 20, 20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(meta, style: PulpitType.eyebrow(LivingLight.inkSoft)),
+            const SizedBox(height: 10),
+            if (r.originalScript.isNotEmpty)
+              Text(
+                r.originalScript,
+                style: PulpitFonts.scripture(
+                  fontSize: 46,
+                  height: 1.1,
+                  color: LivingLight.ink,
                 ),
               ),
-            ),
-          ),
-          const SizedBox(height: 12),
-
-          // Key usages
-          if (r.keyUsages.isNotEmpty)
-            _buildSection(
-              colors,
-              icon: Icons.menu_book_rounded,
-              title: 'Key Usages in Scripture',
-              child: Column(
-                children: r.keyUsages
-                    .map(
-                      (u) => Padding(
-                        padding: const EdgeInsets.only(bottom: 8),
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Container(
-                              margin: const EdgeInsets.only(top: 6),
-                              width: 5,
-                              height: 5,
-                              decoration: BoxDecoration(
-                                color: colors.accent,
-                                shape: BoxShape.circle,
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: Text(
-                                u,
-                                style: PulpitFonts.cormorantGaramond(
-                                  fontSize: 16,
-                                  color: colors.textPrimary,
-                                  height: 1.6,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
+            const SizedBox(height: 4),
+            Text.rich(
+              TextSpan(
+                children: [
+                  if (r.transliteration.isNotEmpty)
+                    TextSpan(
+                      text: r.transliteration,
+                      style: PulpitFonts.scripture(
+                        fontStyle: FontStyle.italic,
+                        color: glow,
                       ),
-                    )
-                    .toList(),
+                    ),
+                  TextSpan(
+                    text: r.transliteration.isNotEmpty
+                        ? '  ·  “${r.word}”'
+                        : '“${r.word}”',
+                  ),
+                ],
+              ),
+              style: PulpitFonts.inter(
+                fontSize: 15,
+                fontWeight: FontWeight.w500,
+                color: LivingLight.inkSoft,
               ),
             ),
-          if (r.keyUsages.isNotEmpty) const SizedBox(height: 12),
-
-          // Related words
-          if (r.relatedWords.isNotEmpty)
-            _buildSection(
-              colors,
-              icon: Icons.link_rounded,
-              title: 'Related Words',
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: r.relatedWords
-                    .map(
-                      (w) => GestureDetector(
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          final wordOnly = w.contains('(')
-                              ? w.substring(0, w.indexOf('(')).trim()
-                              : w;
-                          _searchCtrl.text = wordOnly;
-                          _search();
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
-                            vertical: 6,
-                          ),
-                          decoration: BoxDecoration(
-                            color: colors.card,
-                            borderRadius: BorderRadius.circular(20),
-                            border: Border.all(
-                              color: colors.accent.withValues(alpha: 0.3),
-                            ),
-                          ),
-                          child: Text(
-                            w,
-                            style: PulpitFonts.inter(
-                              fontSize: 12,
-                              color: colors.accent,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ),
-                      ),
-                    )
-                    .toList(),
+            const SizedBox(height: 16),
+            Container(
+              height: 1,
+              color: LivingLight.ink.withValues(alpha: 0.15),
+            ),
+            const SizedBox(height: 14),
+            Text(
+              'ROOT MEANING',
+              style: PulpitType.eyebrow(LivingLight.inkSoft),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              r.rootMeaning,
+              style: PulpitFonts.scripture(
+                fontSize: 19,
+                height: 1.45,
+                color: LivingLight.ink,
               ),
             ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildHeroCard(PulpitColors colors, WordStudyResult r) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            colors.accent.withValues(alpha: 0.15),
-            colors.accent.withValues(alpha: 0.05),
           ],
         ),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: colors.accent.withValues(alpha: 0.25)),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Original script + language badge
-          Row(
+      const SizedBox(height: 28),
+      _section(colors, 'Definition', _prose(colors, r.fullDefinition)),
+      _section(
+        colors,
+        'Why it matters',
+        _prose(colors, r.theologicalSignificance),
+      ),
+      if (r.preachersInsight.isNotEmpty) ...[
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
+          decoration: BoxDecoration(
+            color: t.block,
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (r.originalScript.isNotEmpty)
-                      Text(
-                        r.originalScript,
-                        style: PulpitFonts.cormorantGaramond(
-                          fontSize: 36,
-                          fontWeight: FontWeight.w700,
-                          color: colors.accent,
-                          height: 1.1,
+              Text('FOR THE PULPIT', style: PulpitType.eyebrow(t.onBlock)),
+              const SizedBox(height: 8),
+              Text(
+                '“${r.preachersInsight}”',
+                style: PulpitFonts.scripture(
+                  fontSize: 19,
+                  fontStyle: FontStyle.italic,
+                  height: 1.5,
+                  color: t.onBlock,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 28),
+      ],
+      if (r.keyUsages.isNotEmpty)
+        _section(
+          colors,
+          'Where it appears',
+          Column(
+            children: [
+              for (var i = 0; i < r.keyUsages.length; i++)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        width: 34,
+                        child: Text(
+                          (i + 1).toString().padLeft(2, '0'),
+                          style: PulpitFonts.display(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w300,
+                            color: colors.accent,
+                            height: 1.2,
+                          ),
                         ),
                       ),
-                    if (r.transliteration.isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        r.transliteration,
-                        style: PulpitFonts.inter(
-                          fontSize: 14,
-                          color: colors.textSecondary,
-                          fontStyle: FontStyle.italic,
+                      Expanded(
+                        child: Text(
+                          r.keyUsages[i],
+                          style: PulpitFonts.inter(
+                            fontSize: 15,
+                            height: 1.55,
+                            color: colors.textPrimary,
+                          ),
                         ),
                       ),
                     ],
-                  ],
-                ),
-              ),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.end,
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 5,
-                    ),
-                    decoration: BoxDecoration(
-                      color: colors.accent,
-                      borderRadius: BorderRadius.circular(20),
-                    ),
-                    child: Text(
-                      r.originalLanguage,
-                      style: PulpitFonts.inter(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
-                        color: colors.background,
-                      ),
-                    ),
                   ),
-                  if (r.strongsNumber.isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    Text(
-                      r.strongsNumber,
-                      style: PulpitFonts.inter(
-                        fontSize: 11,
-                        color: colors.textSecondary,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
+                ),
             ],
           ),
-          const SizedBox(height: 14),
-          Divider(color: colors.accent.withValues(alpha: 0.2)),
-          const SizedBox(height: 12),
-          // Root meaning
-          Text(
-            'ROOT MEANING',
-            style: PulpitFonts.inter(
-              fontSize: 9,
-              fontWeight: FontWeight.w700,
-              color: colors.textSecondary,
-              letterSpacing: 1.3,
-            ),
+        ),
+      if (r.relatedWords.isNotEmpty)
+        _section(
+          colors,
+          'Related words',
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final w in r.relatedWords)
+                _chip(
+                  colors,
+                  w,
+                  onTap: () => _studyWord(
+                    w.contains('(') ? w.substring(0, w.indexOf('(')).trim() : w,
+                  ),
+                ),
+            ],
           ),
-          const SizedBox(height: 4),
-          Text(
-            r.rootMeaning,
-            style: PulpitFonts.cormorantGaramond(
-              fontSize: 20,
-              color: colors.textPrimary,
-              height: 1.4,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ],
-      ),
-    );
+        ),
+    ];
   }
 
-  Widget _buildSection(
-    PulpitColors colors, {
-    required IconData icon,
-    required String title,
-    required Widget child,
-    bool accent = false,
-  }) {
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: accent ? colors.accent.withValues(alpha: 0.06) : colors.card,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: accent ? colors.accent.withValues(alpha: 0.2) : colors.border,
-        ),
-      ),
+  Widget _section(PulpitColors colors, String title, Widget child) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 28),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: [
-              Icon(icon, size: 14, color: colors.accent),
-              const SizedBox(width: 8),
-              Text(
-                title.toUpperCase(),
-                style: PulpitFonts.inter(
-                  fontSize: 9,
-                  fontWeight: FontWeight.w700,
-                  color: colors.accent,
-                  letterSpacing: 1.2,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
+          Text(title.toUpperCase(), style: PulpitType.eyebrow(colors.accent)),
+          const SizedBox(height: 10),
           child,
         ],
       ),
     );
   }
+
+  Widget _prose(PulpitColors colors, String text) => Text(
+    text,
+    style: PulpitFonts.inter(
+      fontSize: 15.5,
+      height: 1.65,
+      color: colors.textPrimary,
+    ),
+  );
 
   void _copyResult() {
     if (_result == null) return;
@@ -922,3 +848,30 @@ ${r.relatedWords.join(', ')}
     );
   }
 }
+
+/// Sample study shown only in design preview builds (see [kPulpitPreview]).
+const Map<String, dynamic> _kPreviewAgape = {
+  'word': 'love',
+  'original_language': 'Greek',
+  'transliteration': 'agapē',
+  'original_script': 'ἀγάπη',
+  'strongs_number': 'G26',
+  'root_meaning':
+      'A love that chooses the good of the other, whatever it costs.',
+  'full_definition':
+      'Agapē is love as a settled choice rather than a passing feeling. '
+      'The New Testament writers took a rare Greek word and filled it with '
+      'the love God showed at the cross.',
+  'theological_significance':
+      'It describes God’s own nature (1 John 4:8) and becomes the mark of '
+      'his people. It is given before it is deserved.',
+  'key_usages': [
+    'John 3:16: God so loved the world that he gave.',
+    '1 Corinthians 13: love is patient, love is kind.',
+    '1 John 4:8: God is love.',
+  ],
+  'related_words': ['phileō (friendship)', 'storgē (family affection)'],
+  'preachers_insight':
+      'Agapē is not how God feels about you on a good day. It is what he '
+      'decided about you before you had a good day.',
+};

@@ -40,7 +40,7 @@ class PulpitCard extends StatefulWidget {
     this.onTap,
     this.onLongPress,
     this.margin = const EdgeInsets.only(bottom: 12),
-    this.borderRadius = const BorderRadius.all(Radius.circular(16)),
+    this.borderRadius = const BorderRadius.all(Radius.circular(18)),
     this.border,
     this.boxShadowOverride,
   });
@@ -153,8 +153,8 @@ class _PulpitButtonState extends State<PulpitButton>
   Widget build(BuildContext context) {
     final colors = PulpitColors.of(
       Theme.of(context).brightness == Brightness.dark
-          ? PulpitTheme.sacredDark
-          : PulpitTheme.sacredLight,
+          ? PulpitTheme.gloryDark
+          : PulpitTheme.gloryLight,
     );
 
     // Pull colors from nearest InheritedWidget if available
@@ -165,15 +165,15 @@ class _PulpitButtonState extends State<PulpitButton>
     switch (widget.variant) {
       case PulpitButtonVariant.primary:
         bg = c.accent;
-        fg = c.background;
+        fg = c.onAccent;
         border = c.accent;
       case PulpitButtonVariant.secondary:
-        bg = c.accent.withValues(alpha: 0.12);
+        bg = c.accentSoft;
         fg = c.accent;
-        border = c.accent.withValues(alpha: 0.3);
+        border = Colors.transparent;
       case PulpitButtonVariant.ghost:
         bg = Colors.transparent;
-        fg = c.textSecondary;
+        fg = c.textPrimary;
         border = c.border;
       case PulpitButtonVariant.danger:
         bg = c.error.withValues(alpha: 0.1);
@@ -198,20 +198,12 @@ class _PulpitButtonState extends State<PulpitButton>
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 200),
           width: widget.fullWidth ? double.infinity : null,
-          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          constraints: const BoxConstraints(minHeight: 52),
+          padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 14),
           decoration: BoxDecoration(
-            color: bg,
-            borderRadius: BorderRadius.circular(14),
+            color: widget.onTap == null ? bg.withValues(alpha: 0.5) : bg,
+            borderRadius: BorderRadius.circular(26),
             border: Border.all(color: border),
-            boxShadow: widget.variant == PulpitButtonVariant.primary
-                ? [
-                    BoxShadow(
-                      color: c.accent.withValues(alpha: 0.3),
-                      blurRadius: 12,
-                      offset: const Offset(0, 4),
-                    ),
-                  ]
-                : null,
           ),
           child: widget.loading
               ? SizedBox(
@@ -234,14 +226,14 @@ class _PulpitButtonState extends State<PulpitButton>
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     if (widget.icon != null) ...[
-                      Icon(widget.icon, size: 16, color: fg),
+                      Icon(widget.icon, size: 18, color: fg),
                       const SizedBox(width: 8),
                     ],
                     Text(
                       widget.label,
                       style: PulpitFonts.inter(
                         fontSize: widget.fontSize ?? 15,
-                        fontWeight: FontWeight.w700,
+                        fontWeight: FontWeight.w600,
                         color: fg,
                       ),
                     ),
@@ -321,25 +313,25 @@ class PulpitTextField extends StatelessWidget {
         ),
         hintStyle: PulpitFonts.inter(
           fontSize: 14,
-          color: c.textSecondary.withValues(alpha: 0.5),
+          color: c.textSecondary.withValues(alpha: 0.7),
         ),
         filled: true,
         fillColor: c.card,
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide(color: c.border),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
+          borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide(color: c.border),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(color: c.accent, width: 2),
+          borderRadius: BorderRadius.circular(14),
+          borderSide: BorderSide(color: c.accent, width: 1.5),
         ),
         contentPadding: EdgeInsets.symmetric(
-          horizontal: 14,
-          vertical: maxLines > 1 ? 14 : 0,
+          horizontal: 16,
+          vertical: maxLines > 1 ? 16 : 14,
         ),
       ),
     );
@@ -373,10 +365,10 @@ class PulpitSectionHeader extends StatelessWidget {
           Text(
             title.toUpperCase(),
             style: PulpitFonts.inter(
-              fontSize: 10,
-              fontWeight: FontWeight.w700,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
               color: c.textSecondary,
-              letterSpacing: 1.3,
+              letterSpacing: 1.4,
             ),
           ),
           if (action != null) ...[
@@ -386,7 +378,7 @@ class PulpitSectionHeader extends StatelessWidget {
               child: Text(
                 action!,
                 style: PulpitFonts.inter(
-                  fontSize: 12,
+                  fontSize: 13,
                   fontWeight: FontWeight.w600,
                   color: c.accent,
                 ),
@@ -428,12 +420,12 @@ class PulpitTag extends StatelessWidget {
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
         decoration: BoxDecoration(
-          color: selected ? col : col.withValues(alpha: 0.1),
+          color: selected ? col : c.card,
           borderRadius: BorderRadius.circular(20),
           border: Border.all(
-            color: selected ? col : col.withValues(alpha: 0.3),
+            color: selected ? col : c.border,
           ),
         ),
         child: Row(
@@ -443,16 +435,16 @@ class PulpitTag extends StatelessWidget {
               Icon(
                 icon,
                 size: 12,
-                color: selected ? c.background : col,
+                color: selected ? c.onAccent : col,
               ),
-              const SizedBox(width: 5),
+              const SizedBox(width: 6),
             ],
             Text(
               label,
               style: PulpitFonts.inter(
-                fontSize: 12,
+                fontSize: 13,
                 fontWeight: FontWeight.w600,
-                color: selected ? c.background : col,
+                color: selected ? c.onAccent : c.textPrimary,
               ),
             ),
           ],
@@ -508,9 +500,9 @@ class PulpitBottomSheet extends StatelessWidget {
         // Drag handle
         Center(
           child: Container(
-            width: 36,
-            height: 4,
-            margin: const EdgeInsets.only(bottom: 16),
+            width: 40,
+            height: 5,
+            margin: const EdgeInsets.only(bottom: 20),
             decoration: BoxDecoration(
               color: c.border,
               borderRadius: BorderRadius.circular(2),
@@ -521,9 +513,10 @@ class PulpitBottomSheet extends StatelessWidget {
           Text(
             title!,
             style: PulpitFonts.cormorantGaramond(
-              fontSize: 22,
-              fontWeight: FontWeight.w700,
+              fontSize: 28,
+              fontWeight: FontWeight.w600,
               color: c.textPrimary,
+              height: 1.05,
             ),
           ),
           const SizedBox(height: 16),
@@ -547,7 +540,7 @@ class PulpitBottomSheet extends StatelessWidget {
         color: c.surface,
         borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
       ),
-      padding: const EdgeInsets.fromLTRB(24, 16, 24, 0),
+      padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
       child: content,
     );
   }
@@ -1329,7 +1322,7 @@ class _PulpitThemeData {
     // Fallback — derive from Flutter brightness
     final isDark = Theme.of(context).brightness == Brightness.dark;
     return PulpitColors.of(
-      isDark ? PulpitTheme.sacredDark : PulpitTheme.sacredLight,
+      isDark ? PulpitTheme.gloryDark : PulpitTheme.gloryLight,
     );
   }
 

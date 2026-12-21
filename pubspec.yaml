@@ -46,6 +46,7 @@ dependencies:
   # preacher's session-code card, for same-room handoff as an alternative
   # to reading the 6-character code aloud.
   qr_flutter: any
+  phosphor_flutter: ^2.1.0
 
 dev_dependencies:
   flutter_test:
@@ -75,6 +76,19 @@ flutter:
         - asset: assets/fonts/CormorantGaramond/CormorantGaramond-BoldItalic.ttf
           weight: 700
           style: italic
+    - family: PlusJakartaSans
+      fonts:
+        - asset: assets/fonts/PlusJakartaSans/PlusJakartaSans-Light.ttf
+          weight: 300
+        - asset: assets/fonts/PlusJakartaSans/PlusJakartaSans-Regular.ttf
+        - asset: assets/fonts/PlusJakartaSans/PlusJakartaSans-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/PlusJakartaSans/PlusJakartaSans-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/PlusJakartaSans/PlusJakartaSans-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/PlusJakartaSans/PlusJakartaSans-ExtraBold.ttf
+          weight: 800
     - family: OpenSans
       fonts:
         - asset: assets/fonts/OpenSans/OpenSans-Regular.ttf

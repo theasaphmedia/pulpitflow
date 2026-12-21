@@ -33,15 +33,38 @@ class SermonStorage {
     return box;
   }
 
+  // Set once the library has been seeded, so a library the pastor emptied
+  // on purpose stays empty instead of refilling with the starters.
+  static const String _seededKey = 'pf_sermons_seeded';
+
   /// Load all sermons. On a genuinely fresh install (no Hive data and no
-  /// legacy SharedPreferences data), seeds the bundled demo sermons.
+  /// legacy SharedPreferences data), seeds the bundled starter sermons.
+  ///
+  /// The starters are written to storage straight away. They used to be
+  /// rebuilt in memory on every launch with new ids and never saved, so
+  /// editing one stored only that sermon and the others vanished on the
+  /// next launch.
   Future<List<Sermon>> loadSermons() async {
     final box = await _openBox();
+    final prefs = await SharedPreferences.getInstance();
 
     if (box.isEmpty) {
+      if (prefs.getBool(_seededKey) ?? false) return [];
       final migrated = await _migrateFromLegacyStorage(box);
-      if (migrated != null) return migrated;
-      return _defaultSermons();
+      if (migrated != null) {
+        await prefs.setBool(_seededKey, true);
+        return migrated;
+      }
+      final starters = _defaultSermons();
+      for (final sermon in starters) {
+        await box.put(sermon.id, jsonEncode(sermon.toJson()));
+      }
+      await prefs.setBool(_seededKey, true);
+      return starters;
+    }
+
+    if (!(prefs.getBool(_seededKey) ?? false)) {
+      await prefs.setBool(_seededKey, true);
     }
 
     final sermons = <Sermon>[];

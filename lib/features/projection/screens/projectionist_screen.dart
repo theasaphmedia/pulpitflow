@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
@@ -36,6 +37,17 @@ class _ProjectionistScreenState extends ConsumerState<ProjectionistScreen> {
   PreachPayload?   _payload;
   bool             _connected = false;
   String           _joinedCode = '';
+  int              _lastSeq = -1;
+
+  // ── Reconnection ──────────────────────────────────────────────────────────
+  // subscribe() previously had no status callback at all, so a socket that
+  // silently dropped (screen lock, backgrounding, wifi handoff) was
+  // invisible: _connected latched true on the first payload and never got
+  // re-evaluated, leaving the screen frozen on stale content behind a green
+  // "connected" dot. _manualDisconnect distinguishes that failure from the
+  // user deliberately tapping Disconnect, so we only auto-retry the former.
+  bool  _manualDisconnect = false;
+  Timer? _reconnectTimer;
 
   // ── Lifecycle ─────────────────────────────────────────────────────────────
 
@@ -55,6 +67,7 @@ class _ProjectionistScreenState extends ConsumerState<ProjectionistScreen> {
   @override
   void dispose() {
     _codeCtrl.dispose();
+    _reconnectTimer?.cancel();
     _leaveChannel();
     super.dispose();
   }
@@ -74,21 +87,33 @@ class _ProjectionistScreenState extends ConsumerState<ProjectionistScreen> {
       setState(() => _codeError = 'Enter the 6-character code from the preacher\'s device');
       return;
     }
+    _reconnectTimer?.cancel();
+    _manualDisconnect = false;
     setState(() {
       _codeError   = null;
       _connecting  = true;
     });
 
     await _leaveChannel();
-    _channel = preachSessionService.joinSession(code, (payload) {
-      if (mounted) {
-        setState(() {
-          _payload   = payload;
-          _connected = true;
-          if (_phase != _Phase.display) _phase = _Phase.display;
-        });
-      }
-    });
+    _lastSeq = -1;
+    _channel = preachSessionService.joinSession(
+      code,
+      (payload) {
+        // Broadcast delivery order isn't guaranteed (HTTP vs WebSocket
+        // transport can race). Drop anything that isn't newer than what
+        // we've already shown so a late, stale message can't undo progress.
+        if (payload.seq != 0 && payload.seq <= _lastSeq) return;
+        if (mounted) {
+          setState(() {
+            _payload   = payload;
+            _lastSeq   = payload.seq;
+            _connected = true;
+            if (_phase != _Phase.display) _phase = _Phase.display;
+          });
+        }
+      },
+      onStatusChange: _handleStatusChange,
+    );
 
     _joinedCode = code;
 
@@ -103,6 +128,30 @@ class _ProjectionistScreenState extends ConsumerState<ProjectionistScreen> {
     } else if (mounted) {
       setState(() => _connecting = false);
     }
+  }
+
+  /// Reacts to the underlying Realtime channel's status. `subscribed` means
+  /// the socket is live; `closed` / `channelError` / `timedOut` mean it
+  /// dropped. Once we've already shown a payload, a drop no longer routes
+  /// through _buildWaiting() (that only shows before the first payload), so
+  /// without this the screen would just sit frozen on stale content — this
+  /// is what makes that state visible and self-healing instead.
+  void _handleStatusChange(RealtimeSubscribeStatus status, Object? error) {
+    if (!mounted) return;
+    if (status == RealtimeSubscribeStatus.subscribed) {
+      _reconnectTimer?.cancel();
+      if (!_connected) setState(() => _connected = true);
+      return;
+    }
+    // closed / channelError / timedOut
+    setState(() => _connected = false);
+    if (_manualDisconnect || _phase != _Phase.display) return;
+    _reconnectTimer?.cancel();
+    _reconnectTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted && !_manualDisconnect && _phase == _Phase.display) {
+        _join();
+      }
+    });
   }
 
   // ── Build ─────────────────────────────────────────────────────────────────
@@ -337,7 +386,58 @@ class _ProjectionistScreenState extends ConsumerState<ProjectionistScreen> {
             // Waiting overlay when no payload yet
             if (_payload == null)
               _buildWaiting(colors),
+
+            // Reconnecting banner — the channel dropped after we'd already
+            // shown a payload, so _buildWaiting (above) won't fire. Without
+            // this, a dropped socket looks identical to the preacher simply
+            // not scrolling: stale content, no indication anything is wrong.
+            if (_payload != null && !_connected)
+              Positioned(
+                top: MediaQuery.of(context).padding.top + 12,
+                left: 0,
+                right: 0,
+                child: Center(child: _buildReconnectingPill(colors)),
+              ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildReconnectingPill(PulpitColors colors) {
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(20),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+          decoration: BoxDecoration(
+            color: colors.surface.withValues(alpha: 0.75),
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: colors.error.withValues(alpha: 0.5)),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              SizedBox(
+                width: 12,
+                height: 12,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: colors.error,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                'Reconnecting…',
+                style: PulpitFonts.inter(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: colors.error,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -417,6 +517,8 @@ class _ProjectionistScreenState extends ConsumerState<ProjectionistScreen> {
               GestureDetector(
                 onTap: () async {
                   HapticFeedback.mediumImpact();
+                  _manualDisconnect = true;
+                  _reconnectTimer?.cancel();
                   await _leaveChannel();
                   if (mounted) {
                     setState(() {

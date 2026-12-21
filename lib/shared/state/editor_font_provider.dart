@@ -22,7 +22,7 @@ extension EditorFontExtension on EditorFont {
       case EditorFont.cormorantGaramond:
         return 'Cormorant Garamond';
       case EditorFont.inter:
-        return 'Inter';
+        return 'Plus Jakarta Sans';
       case EditorFont.lora:
         return 'Lora';
       case EditorFont.merriweather:
@@ -55,7 +55,7 @@ extension EditorFontExtension on EditorFont {
   }) {
     switch (this) {
       case EditorFont.cormorantGaramond:
-        return PulpitFonts.cormorantGaramond(
+        return PulpitFonts.cormorantClassic(
           fontSize: fontSize,
           color: color,
           fontWeight: fontWeight,
@@ -110,7 +110,9 @@ class EditorFontNotifier extends Notifier<EditorFont> {
   @override
   EditorFont build() {
     _load();
-    return EditorFont.cormorantGaramond;
+    // Brand rule: your words in Plus Jakarta Sans, God's Word in Literata.
+    // A font picked in Settings is still loaded and kept.
+    return EditorFont.inter;
   }
 
   Future<void> _load() async {

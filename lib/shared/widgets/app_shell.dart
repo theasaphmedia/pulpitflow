@@ -3,6 +3,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../state/theme_provider.dart';
@@ -36,6 +37,17 @@ class _AppShellState extends ConsumerState<AppShell> {
   // this — scroll notifications propagate up the widget tree regardless of
   // how many tabs/pages are nested underneath.
   bool _navVisible = true;
+
+  @override
+  void didUpdateWidget(covariant AppShell oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Arriving in a section always shows the bar: a list too short to
+    // scroll could otherwise never bring it back.
+    if (oldWidget.navigationShell.currentIndex !=
+        widget.navigationShell.currentIndex) {
+      _navVisible = true;
+    }
+  }
 
   bool _onScrollNotification(ScrollNotification notification) {
     if (notification is UserScrollNotification) {
@@ -76,57 +88,58 @@ class _AppShellState extends ConsumerState<AppShell> {
           heightFactor: showNav ? 1.0 : 0.0,
           child: Container(
             decoration: BoxDecoration(
-              color: colors.card,
+              color: colors.background.withValues(alpha: 0.97),
               border: Border(top: BorderSide(color: colors.border, width: 0.5)),
             ),
             child: SafeArea(
               top: false,
               child: SizedBox(
-                height: 60,
+                height: 64,
                 child: Row(
                   children: [
-                    _NavItem(
-                      icon: Icons.home_rounded,
-                      label: 'Home',
-                      selected: widget.navigationShell.currentIndex == 0,
-                      colors: colors,
-                      onTap: () => _onTap(0),
-                    ),
-                    _NavItem(
-                      icon: Icons.menu_book_rounded,
-                      label: 'Sermons',
-                      selected: widget.navigationShell.currentIndex == 1,
-                      colors: colors,
-                      onTap: () => _onTap(1),
-                    ),
-                    _NavItem(
-                      icon: Icons.auto_stories_rounded,
-                      label: 'Bible',
-                      selected: widget.navigationShell.currentIndex == 2,
-                      colors: colors,
-                      onTap: () => _onTap(2),
-                    ),
-                    _NavItem(
-                      icon: Icons.psychology_alt_rounded,
-                      label: 'Word Study',
-                      selected: widget.navigationShell.currentIndex == 3,
-                      colors: colors,
-                      onTap: () => _onTap(3),
-                    ),
-                    _NavItem(
-                      icon: Icons.lightbulb_rounded,
-                      label: 'Ideas',
-                      selected: widget.navigationShell.currentIndex == 4,
-                      colors: colors,
-                      onTap: () => _onTap(4),
-                    ),
-                    _NavItem(
-                      icon: Icons.person_rounded,
-                      label: 'Profile',
-                      selected: widget.navigationShell.currentIndex == 5,
-                      colors: colors,
-                      onTap: () => _onTap(5),
-                    ),
+                    // Ideas (branch 4) is reached from Home and the
+                    // sermon list; five labelled tabs read better than six
+                    // icon-only ones on a 360 dp phone.
+                    for (final (index, icon, activeIcon, label) in const [
+                      (
+                        0,
+                        PhosphorIconsLight.house,
+                        PhosphorIconsFill.house,
+                        'Home',
+                      ),
+                      (
+                        1,
+                        PhosphorIconsLight.notebook,
+                        PhosphorIconsFill.notebook,
+                        'Sermons',
+                      ),
+                      (
+                        2,
+                        PhosphorIconsLight.bookOpenText,
+                        PhosphorIconsFill.bookOpenText,
+                        'Bible',
+                      ),
+                      (
+                        3,
+                        PhosphorIconsLight.translate,
+                        PhosphorIconsFill.translate,
+                        'Study',
+                      ),
+                      (
+                        5,
+                        PhosphorIconsLight.user,
+                        PhosphorIconsFill.user,
+                        'You',
+                      ),
+                    ])
+                      _NavItem(
+                        icon: icon,
+                        activeIcon: activeIcon,
+                        label: label,
+                        selected: widget.navigationShell.currentIndex == index,
+                        colors: colors,
+                        onTap: () => _onTap(index),
+                      ),
                   ],
                 ),
               ),
@@ -158,6 +171,7 @@ class _AppShellState extends ConsumerState<AppShell> {
 class _NavItem extends StatelessWidget {
   const _NavItem({
     required this.icon,
+    required this.activeIcon,
     required this.label,
     required this.selected,
     required this.colors,
@@ -165,6 +179,7 @@ class _NavItem extends StatelessWidget {
   });
 
   final IconData icon;
+  final IconData activeIcon;
   final String label;
   final bool selected;
   final PulpitColors colors;
@@ -172,70 +187,41 @@ class _NavItem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = selected ? colors.accent : colors.textSecondary;
-    // Icon-only: adding a 6th tab (Home) on a 360dp-wide test device left
-    // no room for icon+label without labels crowding/truncating ("Word
-    // Study" was already tight at 5 tabs). The selection pill + icon
-    // recolor already does the "which tab is this" job on its own — this
-    // was true even before, per the comment below — so dropping the label
-    // loses no information, just the crowding. Tooltip keeps the name
-    // available on long-press for accessibility.
+    // Calm and legible, like the best Bible apps: a filled icon and full
+    // white label when active, a light icon and grey label when not. No
+    // bounce, no pill; the change of weight is the signal.
+    final color = selected ? colors.textPrimary : colors.textSecondary;
     return Expanded(
-      child: Tooltip(
-        message: label,
+      child: Semantics(
+        button: true,
+        selected: selected,
+        label: label,
+        excludeSemantics: true,
         child: InkWell(
           onTap: onTap,
-          child: Center(
-            child: SizedBox(
-              height: 34,
-              child: Stack(
-                alignment: Alignment.center,
-                children: [
-                  // Icon-only slide+scale (0.08 offset, 1.16 scale on a 22px
-                  // icon) turned out to be too small a delta to register
-                  // against the recolor happening at the same time —
-                  // Solomon tested on-device and couldn't see it. The
-                  // background pill below is what actually reads as a
-                  // spring morph from normal viewing distance; the icon
-                  // lift/scale stays as a smaller secondary flourish on top
-                  // of it, bumped up slightly too.
-                  AnimatedScale(
-                    duration: const Duration(milliseconds: 340),
-                    curve: Curves.easeOutBack,
-                    scale: selected ? 1.0 : 0.4,
-                    child: AnimatedOpacity(
-                      duration: const Duration(milliseconds: 220),
-                      opacity: selected ? 1.0 : 0.0,
-                      child: Container(
-                        width: 46,
-                        height: 34,
-                        decoration: BoxDecoration(
-                          color: colors.accent.withValues(alpha: 0.16),
-                          borderRadius: BorderRadius.circular(17),
-                        ),
-                      ),
-                    ),
-                  ),
-                  AnimatedSlide(
-                    duration: const Duration(milliseconds: 320),
-                    curve: Curves.elasticOut,
-                    offset: selected ? const Offset(0, -0.12) : Offset.zero,
-                    child: AnimatedScale(
-                      duration: const Duration(milliseconds: 320),
-                      curve: Curves.elasticOut,
-                      scale: selected ? 1.22 : 1.0,
-                      child: TweenAnimationBuilder<Color?>(
-                        duration: const Duration(milliseconds: 260),
-                        curve: Curves.easeOut,
-                        tween: ColorTween(end: color),
-                        builder: (context, animatedColor, _) =>
-                            Icon(icon, size: 23, color: animatedColor),
-                      ),
-                    ),
-                  ),
-                ],
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 160),
+                child: Icon(
+                  selected ? activeIcon : icon,
+                  key: ValueKey(selected),
+                  size: 24,
+                  color: color,
+                ),
               ),
-            ),
+              const SizedBox(height: 4),
+              Text(
+                label,
+                maxLines: 1,
+                style: PulpitFonts.inter(
+                  fontSize: 11,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: color,
+                ),
+              ),
+            ],
           ),
         ),
       ),

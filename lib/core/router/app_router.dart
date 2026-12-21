@@ -39,6 +39,9 @@ class _GoRouterRefreshStream extends ChangeNotifier {
   }
 }
 
+/// True only in design preview builds; see the redirect below.
+const bool kPulpitPreview = bool.fromEnvironment('PULPIT_PREVIEW');
+
 final appRouterProvider = Provider<GoRouter>((ref) {
   final supabase = Supabase.instance.client;
   final authRefresh = _GoRouterRefreshStream(supabase.auth.onAuthStateChange);
@@ -53,7 +56,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     refreshListenable: Listenable.merge([authRefresh, onboarding]),
     redirect: (context, state) {
       final session = supabase.auth.currentSession;
-      final isLoggedIn = session != null;
+      // Design preview builds (--dart-define=PULPIT_PREVIEW=true) act as
+      // signed in so every screen can be viewed without a backend. Release
+      // builds never set this flag.
+      final isLoggedIn = session != null || kPulpitPreview;
       final loc = state.matchedLocation;
       final isSplash = loc == '/splash';
       final isAuth = loc == '/auth';

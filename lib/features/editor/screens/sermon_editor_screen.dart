@@ -23,6 +23,7 @@ import '../../../features/bible/screens/bible_reader_screen.dart';
 import '../../../features/bible/widgets/scripture_overlay.dart';
 import '../../../features/export/services/sermon_export_service.dart';
 import '../../../features/export/services/sermon_share_service.dart';
+import '../widgets/scripture_sheet.dart';
 import '../../../shared/state/editor_font_provider.dart';
 import '../../../shared/state/sermon_provider.dart';
 import '../../../shared/state/theme_provider.dart';
@@ -208,6 +209,9 @@ class _SermonEditorScreenState extends ConsumerState<SermonEditorScreen> {
   /// actual verse text (not just the reference) without re-fetching on every
   /// rebuild — the editor rebuilds often (every keystroke in other blocks).
   final Map<String, ScripturePassage?> _scripturePreviewCache = {};
+
+  /// Scripture blocks opened with "Show all".
+  final Set<String> _expandedPassages = {};
 
   Future<ScripturePassage?> _loadScripturePreview(String ref, String translation) async {
     final key = '$ref|$translation';
@@ -564,17 +568,16 @@ class _SermonEditorScreenState extends ConsumerState<SermonEditorScreen> {
     HapticFeedback.lightImpact();
     final pulpitTheme = ref.read(themeProvider);
     final colors = PulpitColors.of(pulpitTheme);
-    showModalBottomSheet(
+    final refs = <String>{
+      for (final b in _blocks)
+        if (b.type == BlockType.scripture) b.scriptureRef ?? b.content,
+    }.toList();
+    showScriptureSheet(
       context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (context) => PremiumScripturePicker(
-        colors: colors,
-        defaultTranslation: _translation,
-        onInsert: (ref, translation) {
-          _doInsertScripture(ref, translation);
-        },
-      ),
+      colors: colors,
+      translation: _translation,
+      sermonRefs: refs,
+      onInsert: _doInsertScripture,
     );
   }
 
@@ -635,60 +638,53 @@ class _SermonEditorScreenState extends ConsumerState<SermonEditorScreen> {
     return suggestions.where((r) => !existing.contains(r)).take(3).toList();
   }
 
+  /// Inserts a passage after the paragraph the cursor is in, so a sentence
+  /// is never cut in two. Text after that paragraph moves below the passage.
+  /// An empty paragraph is added only when nothing editable follows, so the
+  /// pastor always has somewhere to keep writing.
   void _doInsertScripture(String ref, String translation) {
     String? insertedBlockId;
     setState(() {
-      int insertAt = _activeCursorBlockIndex;
-      if (insertAt < 0) {
-        insertAt = 0;
-      }
-      if (insertAt >= _blocks.length) {
-        insertAt = _blocks.length - 1;
-      }
+      var insertAt = _activeCursorBlockIndex.clamp(0, _blocks.length - 1);
+      final active = _blocks[insertAt];
+      final scripture = SermonBlock.scripture(ref, translation: translation);
+      insertedBlockId = scripture.id;
 
-      final activeBlock = _blocks[insertAt];
+      if (active.type == BlockType.text) {
+        final controller = _controllers[active.id];
+        final content = controller?.text ?? active.content;
+        final cursor = (controller?.selection.baseOffset ?? content.length)
+            .clamp(0, content.length);
+        final paragraphEnd = content.indexOf('\n', cursor);
+        final cut = paragraphEnd < 0 ? content.length : paragraphEnd;
+        final before = content.substring(0, cut).trimRight();
+        final after = content.substring(cut).replaceFirst(RegExp(r'^\s*\n'), '');
 
-      if (activeBlock.type == BlockType.text) {
-        final controller = _controllers[activeBlock.id];
-        final cursorPos =
-            controller?.selection.baseOffset ?? activeBlock.content.length;
-        final textBefore = activeBlock.content.substring(
-          0,
-          cursorPos.clamp(0, activeBlock.content.length),
-        );
-        final textAfter = activeBlock.content.substring(
-          cursorPos.clamp(0, activeBlock.content.length),
-        );
-
-        _controllers[activeBlock.id]?.text = textBefore;
-        _blocks[insertAt] = activeBlock.copyWith(content: textBefore);
-
-        final scriptureBlock = SermonBlock.scripture(
-          ref,
-          translation: translation,
-        );
-        insertedBlockId = scriptureBlock.id;
-        _blocks.insert(insertAt + 1, scriptureBlock);
-
-        final afterBlock = SermonBlock.text(textAfter);
-        _blocks.insert(insertAt + 2, afterBlock);
-        _ensureTextController(afterBlock.id);
-
-        _activeCursorBlockIndex = insertAt + 2;
-        Future.delayed(const Duration(milliseconds: 100), () {
-          _focusNodes[afterBlock.id]?.requestFocus();
-        });
+        controller?.text = before;
+        _blocks[insertAt] = active.copyWith(content: before);
+        _blocks.insert(insertAt + 1, scripture);
+        if (after.trim().isNotEmpty) {
+          final afterBlock = SermonBlock.text(after);
+          _blocks.insert(insertAt + 2, afterBlock);
+          _ensureTextController(afterBlock.id);
+        }
       } else {
-        final scriptureBlock = SermonBlock.scripture(
-          ref,
-          translation: translation,
-        );
-        insertedBlockId = scriptureBlock.id;
-        _blocks.insert(insertAt + 1, scriptureBlock);
-        final afterBlock = SermonBlock.text('');
-        _blocks.insert(insertAt + 2, afterBlock);
-        _ensureTextController(afterBlock.id);
+        _blocks.insert(insertAt + 1, scripture);
       }
+
+      // Somewhere to keep writing: reuse the next paragraph if there is one.
+      final nextIndex = insertAt + 2;
+      if (nextIndex >= _blocks.length ||
+          _blocks[nextIndex].type != BlockType.text) {
+        final empty = SermonBlock.text('');
+        _blocks.insert(nextIndex, empty);
+        _ensureTextController(empty.id);
+      }
+      final nextId = _blocks[nextIndex].id;
+      _activeCursorBlockIndex = nextIndex;
+      Future.delayed(const Duration(milliseconds: 120), () {
+        _focusNodes[nextId]?.requestFocus();
+      });
     });
     _saveAfterDelay();
 
@@ -2150,150 +2146,150 @@ class _SermonEditorScreenState extends ConsumerState<SermonEditorScreen> {
     final isHighlighted = _highlightedBlockId == block.id;
     final ref = block.scriptureRef ?? block.content;
     final translation = block.translation ?? _translation;
+    final expanded = _expandedPassages.contains(block.id);
+    const previewVerses = 2;
     return Padding(
           padding: const EdgeInsets.symmetric(vertical: 10),
-          child: GestureDetector(
-            // Tap → preview the scripture in the glassmorphism overlay.
-            // Long-press → open the chip options sheet (delete, etc).
-            onTap: () => _openScriptureOverlay(block),
-            onLongPress: () => _showChipOptions(index, block, colors),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 300),
-              width: double.infinity,
-              padding: const EdgeInsets.fromLTRB(16, 12, 12, 13),
-              decoration: BoxDecoration(
-                color: isHighlighted
-                    ? colors.accent.withValues(alpha: 0.1)
-                    : colors.card,
+          child: Semantics(
+            button: true,
+            label: 'Scripture, $ref, $translation. Tap to read.',
+            child: Material(
+              color: isHighlighted
+                  ? colors.accent.withValues(alpha: 0.10)
+                  : colors.card,
+              shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(14),
-                border: Border(
-                  left: BorderSide(
-                    color: colors.accent,
-                    width: isHighlighted ? 4 : 3,
-                  ),
+                side: BorderSide(
+                  color: isHighlighted ? colors.accent : colors.border,
                 ),
-                boxShadow: [
-                  BoxShadow(
-                    color: colors.accent.withValues(
-                      alpha: isHighlighted ? 0.2 : 0.08,
-                    ),
-                    blurRadius: isHighlighted ? 16 : 6,
-                    offset: const Offset(0, 2),
-                  ),
-                ],
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                // Tap → read it in the overlay. Long-press or ··· → options.
+                onTap: () => _openScriptureOverlay(block),
+                onLongPress: () => _showChipOptions(index, block, colors),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 4, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(
-                        Icons.format_quote_rounded,
-                        size: 15,
-                        color: colors.accent,
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          ref,
-                          style: PulpitFonts.inter(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w700,
-                            color: colors.accent,
-                            letterSpacing: 0.3,
+                      Row(
+                        children: [
+                          Container(
+                            width: 3,
+                            height: 14,
+                            decoration: BoxDecoration(
+                              color: colors.accent,
+                              borderRadius: BorderRadius.circular(2),
+                            ),
                           ),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: colors.accent.withValues(alpha: 0.14),
-                          borderRadius: BorderRadius.circular(4),
-                        ),
-                        child: Text(
-                          translation,
-                          style: PulpitFonts.inter(
-                            fontSize: 9,
-                            fontWeight: FontWeight.w700,
-                            color: colors.accent,
-                            letterSpacing: 0.5,
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              ref.replaceAll('-', '–').toUpperCase(),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: PulpitType.eyebrow(colors.accent),
+                            ),
                           ),
-                        ),
+                          Text(
+                            translation,
+                            style: PulpitType.eyebrow(colors.textSecondary),
+                          ),
+                          IconButton(
+                            tooltip: 'Scripture options',
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () =>
+                                _showChipOptions(index, block, colors),
+                            icon: Icon(
+                              Icons.more_horiz_rounded,
+                              size: 20,
+                              color: colors.textSecondary,
+                            ),
+                          ),
+                        ],
                       ),
-                      const SizedBox(width: 4),
-                      Icon(
-                        Icons.chevron_right_rounded,
-                        size: 16,
-                        color: colors.textSecondary.withValues(alpha: 0.6),
+                      Padding(
+                        padding: const EdgeInsets.only(right: 12),
+                        child: FutureBuilder<ScripturePassage?>(
+                          future: _loadScripturePreview(ref, translation),
+                          builder: (ctx, snap) {
+                            final verses =
+                                snap.data?.verses ?? const <ScriptureVerse>[];
+                            if (verses.isEmpty) {
+                              return Text(
+                                snap.connectionState == ConnectionState.waiting
+                                    ? 'Loading passage…'
+                                    : 'Passage text unavailable offline. Tap to try again.',
+                                style: PulpitType.caption(colors),
+                              );
+                            }
+                            final shown = expanded
+                                ? verses
+                                : verses.take(previewVerses).toList();
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text.rich(
+                                  TextSpan(
+                                    children: [
+                                      for (final v in shown) ...[
+                                        TextSpan(
+                                          text: '${v.verseNumber} ',
+                                          style: PulpitFonts.inter(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                            color: colors.accent,
+                                          ),
+                                        ),
+                                        TextSpan(text: '${v.text.trim()} '),
+                                      ],
+                                    ],
+                                  ),
+                                  style: PulpitFonts.scripture(
+                                    fontSize: 16,
+                                    height: 1.55,
+                                    color: colors.textPrimary,
+                                  ),
+                                ),
+                                if (verses.length > previewVerses)
+                                  TextButton(
+                                    style: TextButton.styleFrom(
+                                      padding: EdgeInsets.zero,
+                                      minimumSize: const Size(0, 36),
+                                      foregroundColor: colors.accent,
+                                      textStyle: PulpitFonts.inter(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    onPressed: () => setState(() {
+                                      expanded
+                                          ? _expandedPassages.remove(block.id)
+                                          : _expandedPassages.add(block.id);
+                                    }),
+                                    child: Text(
+                                      expanded
+                                          ? 'Show less'
+                                          : 'Show all ${verses.length} verses',
+                                    ),
+                                  ),
+                              ],
+                            );
+                          },
+                        ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 6),
-                  FutureBuilder<ScripturePassage?>(
-                    future: _loadScripturePreview(ref, translation),
-                    builder: (ctx, snap) {
-                      final text = snap.data?.verses
-                          .map((v) => v.text.trim())
-                          .join(' ')
-                          .trim();
-                      if (text == null || text.isEmpty) {
-                        // Still loading (or offline/unavailable) — keep the
-                        // card's shape stable instead of collapsing to blank.
-                        return Text(
-                          snap.connectionState == ConnectionState.waiting
-                              ? 'Loading passage…'
-                              : ref,
-                          style: PulpitFonts.cormorantGaramond(
-                            fontSize: 16,
-                            fontStyle: FontStyle.italic,
-                            color: colors.textSecondary,
-                            height: 1.4,
-                          ),
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                        );
-                      }
-                      return Text(
-                        '“$text”',
-                        style: PulpitFonts.cormorantGaramond(
-                          fontSize: 17,
-                          fontStyle: FontStyle.italic,
-                          color: colors.textPrimary,
-                          height: 1.45,
-                        ),
-                        maxLines: 3,
-                        overflow: TextOverflow.ellipsis,
-                      );
-                    },
-                  ),
-                ],
+                ),
               ),
             ),
           ),
         )
         .animate()
         .fadeIn(duration: 280.ms, curve: Curves.easeOut)
-        .slideY(
-          // easeOutBack overshoots slightly past 0 before settling back —
-          // reads as the card physically dropping into place and coming to
-          // rest, rather than just linearly easing into position.
-          begin: 0.16,
-          end: 0,
-          duration: 480.ms,
-          curve: Curves.easeOutBack,
-        )
-        .scaleXY(
-          begin: 0.94,
-          end: 1.0,
-          duration: 480.ms,
-          curve: Curves.easeOutBack,
-        );
+        .slideY(begin: 0.06, end: 0, duration: 320.ms, curve: Curves.easeOut);
   }
 
   void _showChipOptions(int index, SermonBlock block, PulpitColors colors) {
@@ -2524,9 +2520,23 @@ class _SermonEditorScreenState extends ConsumerState<SermonEditorScreen> {
     final bookPatterns = bibleBooks.map((b) {
       // Escape any regex special chars in the name
       final escaped = RegExp.escape(b.name);
-      final abbrPatterns = b.abbreviations
-          .map((a) => RegExp.escape(a))
-          .join('|');
+      // Numbered books (1 Cor, 2 Tim, 1 Pet, 1 Thess, 1 Sam, ...) store
+      // their abbreviations smashed together ("1cor", "2tim") but real
+      // sermon text is written with a space after the leading digit —
+      // "1 Cor 13:4", "2 Tim 1:7" — which never matched the smashed
+      // form. That's what silently dropped every numbered-book reference
+      // during Smart Paste, reported 2026-07-24: a whole pasted sermon
+      // came in as one plain-text block with zero scripture chips
+      // detected. Splitting the leading digit from the rest of the
+      // abbreviation and joining with \s* lets "1cor", "1 cor", and
+      // "1  cor" all match instead of only the exact smashed string.
+      final abbrPatterns = b.abbreviations.map((a) {
+        final m = RegExp(r'^(\d)(\D+)$').firstMatch(a);
+        if (m != null) {
+          return '${RegExp.escape(m.group(1)!)}\\s*${RegExp.escape(m.group(2)!)}';
+        }
+        return RegExp.escape(a);
+      }).join('|');
       return '(?:$escaped|$abbrPatterns)';
     }).join('|');
 
@@ -2759,9 +2769,17 @@ class _SermonEditorScreenState extends ConsumerState<SermonEditorScreen> {
 
   String _normaliseBookName(String raw) {
     // Find matching book in bibleBooks list (case-insensitive)
+    final rawLower = raw.toLowerCase();
+    // The regex now also matches numbered-book abbreviations written with
+    // a space after the leading digit ("1 cor"), but the abbreviation
+    // list itself stores them smashed together ("1cor"). Compare against
+    // a whitespace-stripped copy so "1 cor" still resolves to the full
+    // book name instead of falling through to the raw-text fallback below
+    // and showing up as a literal "1 cor" chip label.
+    final rawCompact = rawLower.replaceAll(RegExp(r'\s+'), '');
     for (final book in bibleBooks) {
-      if (book.name.toLowerCase() == raw.toLowerCase()) return book.name;
-      if (book.abbreviations.any((a) => a.toLowerCase() == raw.toLowerCase())) {
+      if (book.name.toLowerCase() == rawLower) return book.name;
+      if (book.abbreviations.any((a) => a.toLowerCase() == rawCompact)) {
         return book.name;
       }
     }
@@ -4633,1546 +4651,6 @@ class ScriptureChip extends StatelessWidget {
               ),
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-// ─────────────────────────────────────────
-// PREMIUM SCRIPTURE PICKER
-// ─────────────────────────────────────────
-class PremiumScripturePicker extends StatefulWidget {
-  final PulpitColors colors;
-  final String defaultTranslation;
-  final Function(String ref, String translation) onInsert;
-
-  const PremiumScripturePicker({
-    super.key,
-    required this.colors,
-    required this.defaultTranslation,
-    required this.onInsert,
-  });
-
-  @override
-  State<PremiumScripturePicker> createState() => _PremiumScripturePickerState();
-}
-
-class _PremiumScripturePickerState extends State<PremiumScripturePicker>
-    with TickerProviderStateMixin {
-  int _step = 0;
-  String? _selectedBook;
-  int? _selectedChapter;
-  // Was a start/end int pair capping selection at one contiguous range —
-  // replaced with a Set so a pastor can select as many verses as they want,
-  // contiguous or not (e.g. verse 1-3 AND verse 7), matching the same
-  // selection model as the Bible tab reader.
-  Set<int> _selectedVerses = {};
-  late String _selectedTranslation;
-  final _searchController = TextEditingController();
-  String _searchQuery = '';
-  late AnimationController _slideController;
-  late Animation<Offset> _slideAnimation;
-
-  // Chapter verse data from API
-  // ignore: unused_field
-  List<ScriptureVerse> _chapterVerses = [];
-  bool _loadingChapter = false;
-
-  // ── Quick reference (autocomplete) ────────────────────────────────────────────
-  // This is the fast path users actually want (type "jn 3:16", get a live
-  // suggestion) — it already existed but was easy to miss underneath the
-  // tap-through book grid below it. Autofocusing it means the keyboard is up
-  // and the cursor is waiting the instant this sheet opens, so typing is the
-  // obvious first move instead of the grid.
-  final _quickRefController = TextEditingController();
-  final _quickRefFocusNode = FocusNode();
-  String _quickRefText = '';
-  /// Parsed result: (bookName, chapter, verseStart, verseEnd?) — null if unparsed
-  ({String book, int chapter, int verseStart, int? verseEnd})? _quickRefParsed;
-  List<BibleBook> _quickSuggestions = [];
-
-  // ── Word search (search the whole Bible by keyword/phrase) ──────────────────
-  // Sits alongside Quick Reference as a second input mode — pastors know a
-  // phrase ("steadfast love", "shepherd") but not always the reference. Backed
-  // by API.Bible's real search endpoint, not a local scan, since the app never
-  // holds full Bible text offline.
-  bool _searchMode = false;
-  final _wordSearchController = TextEditingController();
-  final _wordSearchFocusNode = FocusNode();
-  String _wordSearchQuery = '';
-  bool _searching = false;
-  List<ScriptureSearchHit> _searchResults = [];
-  Timer? _searchDebounce;
-
-  @override
-  void initState() {
-    super.initState();
-    _selectedTranslation = widget.defaultTranslation;
-    _slideController = AnimationController(
-      duration: const Duration(milliseconds: 300),
-      vsync: this,
-    );
-    _slideAnimation = Tween<Offset>(begin: const Offset(1, 0), end: Offset.zero)
-        .animate(
-          CurvedAnimation(parent: _slideController, curve: Curves.easeOutCubic),
-        );
-    _slideController.forward();
-  }
-
-  @override
-  void dispose() {
-    _searchController.dispose();
-    _quickRefController.dispose();
-    _quickRefFocusNode.dispose();
-    _wordSearchController.dispose();
-    _wordSearchFocusNode.dispose();
-    _searchDebounce?.cancel();
-    _slideController.dispose();
-    super.dispose();
-  }
-
-  // ── Word search handlers ─────────────────────────────────────────────────
-
-  void _onWordSearchChanged(String raw) {
-    setState(() => _wordSearchQuery = raw);
-    _searchDebounce?.cancel();
-
-    if (raw.trim().isEmpty) {
-      setState(() {
-        _searchResults = [];
-        _searching = false;
-      });
-      return;
-    }
-
-    setState(() => _searching = true);
-    _searchDebounce = Timer(const Duration(milliseconds: 450), () async {
-      final results = await scriptureService.searchScripture(
-        raw,
-        _selectedTranslation,
-      );
-      // Guard against a slower, stale request landing after a newer one.
-      if (mounted && _wordSearchQuery == raw) {
-        setState(() {
-          _searchResults = results;
-          _searching = false;
-        });
-      }
-    });
-  }
-
-  void _insertSearchHit(ScriptureSearchHit hit) {
-    HapticFeedback.selectionClick();
-    widget.onInsert(hit.reference, hit.translation);
-    Navigator.pop(context);
-  }
-
-  void _goToStep(int step) {
-    _slideController.reset();
-    setState(() => _step = step);
-    _slideController.forward();
-  }
-
-  Future<void> _loadChapter() async {
-    if (_selectedBook == null || _selectedChapter == null) return;
-    setState(() => _loadingChapter = true);
-    try {
-      final verses = await scriptureService.getChapter(
-        _selectedBook!,
-        _selectedChapter!,
-        _selectedTranslation,
-      );
-      if (mounted) {
-        setState(() {
-          _chapterVerses = verses;
-          _loadingChapter = false;
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() => _loadingChapter = false);
-      }
-    }
-  }
-
-  BibleBook? get _currentBook {
-    if (_selectedBook == null) return null;
-    try {
-      return bibleBooks.firstWhere((b) => b.name == _selectedBook);
-    } catch (_) {
-      return null;
-    }
-  }
-
-  int get _chapterCount => _currentBook?.chapters.length ?? 0;
-
-  int get _verseCount {
-    if (_selectedBook == null || _selectedChapter == null) return 0;
-    final book = _currentBook;
-    if (book == null) return 0;
-    final chapterIdx = _selectedChapter! - 1;
-    if (chapterIdx < 0 || chapterIdx >= book.chapters.length) {
-      return 0;
-    }
-    return book.chapters[chapterIdx];
-  }
-
-  /// Groups sorted selected verse numbers into contiguous (start, end) runs,
-  /// e.g. {1,2,3,7} -> [(1,3), (7,7)] so "verse 1-3 and verse 7" both read
-  /// as real references. Mirrors bible_reader_screen.dart's _contiguousRuns().
-  List<(int, int)> _contiguousRuns() {
-    if (_selectedVerses.isEmpty) return [];
-    final sorted = _selectedVerses.toList()..sort();
-    final runs = <(int, int)>[];
-    int start = sorted.first;
-    int prev = sorted.first;
-    for (final v in sorted.skip(1)) {
-      if (v == prev + 1) {
-        prev = v;
-        continue;
-      }
-      runs.add((start, prev));
-      start = v;
-      prev = v;
-    }
-    runs.add((start, prev));
-    return runs;
-  }
-
-  /// One ref string per contiguous run, e.g. ["Genesis 3:1-3", "Genesis 3:7"].
-  List<String> _selectionRefs() {
-    if (_selectedBook == null || _selectedChapter == null) return [];
-    return _contiguousRuns().map((r) {
-      final base = '$_selectedBook $_selectedChapter';
-      return r.$1 == r.$2 ? '$base:${r.$1}' : '$base:${r.$1}-${r.$2}';
-    }).toList();
-  }
-
-  String get _currentRef {
-    if (_selectedBook == null) return '';
-    if (_selectedChapter == null) return _selectedBook!;
-    if (_selectedVerses.isEmpty) {
-      return '$_selectedBook $_selectedChapter';
-    }
-    final runs = _contiguousRuns();
-    final label = runs
-        .map((r) => r.$1 == r.$2 ? '${r.$1}' : '${r.$1}-${r.$2}')
-        .join(', ');
-    return '$_selectedBook $_selectedChapter:$label';
-  }
-
-  List<BibleBook> get _filteredBooks {
-    if (_searchQuery.isEmpty) return bibleBooks;
-    final q = _searchQuery.toLowerCase();
-    return bibleBooks.where((b) {
-      return b.name.toLowerCase().contains(q) ||
-          b.abbreviations.any((a) => a.toLowerCase().startsWith(q));
-    }).toList();
-  }
-
-  // ── Quick reference parser ────────────────────────────────────────────────────
-
-  /// Parses a free-text input such as "Rom 8:28", "1 Cor 13:4-7", "Genesis 1"
-  /// into a structured reference. Updates [_quickRefParsed] and [_quickSuggestions].
-  void _onQuickRefChanged(String raw) {
-    setState(() {
-      _quickRefText = raw;
-      _quickRefParsed = null;
-      _quickSuggestions = [];
-    });
-
-    if (raw.trim().isEmpty) return;
-
-    // ── Parse: optional leading digit (for "1 Corinthians") + book word(s) + optional "chapter:verse-verse"
-    // Pattern: [1|2|3] <bookWord> [<chapter>[:<verseStart>[-<verseEnd>]]]
-    final trimmed = raw.trim();
-
-    // Split on whitespace; first token(s) form the book name
-    // e.g. "1 cor 13:4-7" → tokens: ["1", "cor", "13:4-7"]
-    final tokens = trimmed.split(RegExp(r'\s+'));
-
-    // Try to find which prefix of tokens is a valid book abbreviation/name
-    BibleBook? matchedBook;
-    int bookTokenCount = 0;
-
-    for (int len = (tokens.length).clamp(1, 3); len >= 1; len--) {
-      final candidate = tokens.take(len).join(' ').toLowerCase();
-      final match = bibleBooks.firstWhere(
-        (b) =>
-            b.name.toLowerCase() == candidate ||
-            b.abbreviations.any((a) => a.toLowerCase() == candidate),
-        orElse: () => bibleBooks.firstWhere(
-          (b) =>
-              b.name.toLowerCase().startsWith(candidate) ||
-              b.abbreviations.any((a) => a.toLowerCase().startsWith(candidate)),
-          orElse: () => bibleBooks.firstWhere(
-            (b) => b.name.toLowerCase().contains(candidate),
-            orElse: () => const BibleBook(name: '', abbreviations: [], chapters: []),
-          ),
-        ),
-      );
-      if (match.name.isNotEmpty) {
-        matchedBook = match;
-        bookTokenCount = len;
-        break;
-      }
-    }
-
-    // Build book suggestions for the first token if no exact match yet
-    if (matchedBook == null && tokens.isNotEmpty) {
-      final q = tokens.first.toLowerCase();
-      final suggestions = bibleBooks.where((b) =>
-        b.name.toLowerCase().startsWith(q) ||
-        b.abbreviations.any((a) => a.toLowerCase().startsWith(q)),
-      ).take(5).toList();
-      setState(() => _quickSuggestions = suggestions);
-      return;
-    }
-
-    if (matchedBook == null) return;
-
-    // Remaining tokens after the book portion
-    final rest = tokens.skip(bookTokenCount).toList();
-
-    int? chapter;
-    int? verseStart;
-    int? verseEnd;
-
-    if (rest.isNotEmpty) {
-      // rest[0] might be "13:4-7" or "13:4" or "13"
-      final chapterPart = rest.first;
-      if (chapterPart.contains(':')) {
-        final parts = chapterPart.split(':');
-        chapter = int.tryParse(parts[0]);
-        if (parts.length > 1) {
-          final versePart = parts[1];
-          if (versePart.contains('-')) {
-            final vp = versePart.split('-');
-            verseStart = int.tryParse(vp[0]);
-            verseEnd = int.tryParse(vp[1]);
-          } else {
-            verseStart = int.tryParse(versePart);
-          }
-        }
-      } else {
-        chapter = int.tryParse(chapterPart);
-        // Check for verse in next token: "13 4" or "13 4-7"
-        if (chapter != null && rest.length > 1) {
-          final vp2 = rest[1];
-          if (vp2.contains('-')) {
-            final vparts = vp2.split('-');
-            verseStart = int.tryParse(vparts[0]);
-            verseEnd = int.tryParse(vparts[1]);
-          } else {
-            verseStart = int.tryParse(vp2);
-          }
-        }
-      }
-    }
-
-    // Validate chapter range
-    if (chapter != null) {
-      if (chapter < 1 || chapter > matchedBook.chapters.length) {
-        chapter = null;
-        verseStart = null;
-        verseEnd = null;
-      }
-    }
-
-    // Validate verse range
-    if (chapter != null && verseStart != null) {
-      final maxVerse = matchedBook.chapters[chapter - 1];
-      verseStart = verseStart.clamp(1, maxVerse);
-      if (verseEnd != null) {
-        verseEnd = verseEnd.clamp(verseStart, maxVerse);
-        if (verseEnd <= verseStart) verseEnd = null;
-      }
-    }
-
-    if (chapter != null && verseStart != null) {
-      setState(() {
-        _quickRefParsed = (
-          book: matchedBook!.name,
-          chapter: chapter!,
-          verseStart: verseStart!,
-          verseEnd: verseEnd,
-        );
-      });
-    } else {
-      // Partial match — show the book as suggestion
-      setState(() => _quickSuggestions = [matchedBook!]);
-    }
-  }
-
-  String get _quickRefLabel {
-    final p = _quickRefParsed;
-    if (p == null) return '';
-    if (p.verseEnd != null) return '${p.book} ${p.chapter}:${p.verseStart}–${p.verseEnd}';
-    return '${p.book} ${p.chapter}:${p.verseStart}';
-  }
-
-  void _insertQuickRef() {
-    final p = _quickRefParsed;
-    if (p == null) return;
-    HapticFeedback.mediumImpact();
-    final refStr = p.verseEnd != null
-        ? '${p.book} ${p.chapter}:${p.verseStart}-${p.verseEnd}'
-        : '${p.book} ${p.chapter}:${p.verseStart}';
-    widget.onInsert(refStr, _selectedTranslation);
-    Navigator.pop(context);
-  }
-
-  Widget _buildModeToggle(PulpitColors colors) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
-      child: Container(
-        padding: const EdgeInsets.all(3),
-        decoration: BoxDecoration(
-          color: colors.card,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: colors.border),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: _ModeToggleTab(
-                label: 'Reference',
-                icon: Icons.menu_book_rounded,
-                selected: !_searchMode,
-                colors: colors,
-                onTap: () {
-                  if (_searchMode) {
-                    HapticFeedback.selectionClick();
-                    setState(() => _searchMode = false);
-                  }
-                },
-              ),
-            ),
-            Expanded(
-              child: _ModeToggleTab(
-                label: 'Search by Word',
-                icon: Icons.search_rounded,
-                selected: _searchMode,
-                colors: colors,
-                onTap: () {
-                  if (!_searchMode) {
-                    HapticFeedback.selectionClick();
-                    setState(() => _searchMode = true);
-                    WidgetsBinding.instance.addPostFrameCallback((_) {
-                      if (mounted) _wordSearchFocusNode.requestFocus();
-                    });
-                  }
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Widget _buildWordSearchBar(PulpitColors colors) {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(20, 12, 20, 4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(Icons.auto_awesome_rounded, size: 14, color: colors.accent),
-              const SizedBox(width: 4),
-              Text(
-                'Search Scripture',
-                style: PulpitFonts.inter(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: colors.accent,
-                  letterSpacing: 0.3,
-                ),
-              ),
-              const Spacer(),
-              Text(
-                'e.g. "shepherd" or "steadfast love"',
-                style: PulpitFonts.inter(fontSize: 10, color: colors.textSecondary),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          TextField(
-            controller: _wordSearchController,
-            focusNode: _wordSearchFocusNode,
-            style: PulpitFonts.inter(
-              color: colors.textPrimary,
-              fontSize: 14,
-              fontWeight: FontWeight.w500,
-            ),
-            decoration: InputDecoration(
-              hintText: 'Type a word or phrase...',
-              hintStyle: PulpitFonts.inter(color: colors.textSecondary, fontSize: 14),
-              prefixIcon: Icon(
-                Icons.search_rounded,
-                color: _wordSearchQuery.isNotEmpty ? colors.accent : colors.textSecondary,
-                size: 18,
-              ),
-              suffixIcon: _wordSearchQuery.isNotEmpty
-                  ? GestureDetector(
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        _wordSearchController.clear();
-                        _onWordSearchChanged('');
-                      },
-                      child: Icon(Icons.close_rounded, size: 16, color: colors.textSecondary),
-                    )
-                  : null,
-              filled: true,
-              fillColor: colors.card,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: BorderSide(color: colors.border),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: BorderSide(color: colors.border),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: BorderSide(color: colors.accent, width: 1.5),
-              ),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-            ),
-            onChanged: _onWordSearchChanged,
-            textInputAction: TextInputAction.search,
-          ),
-          const SizedBox(height: 8),
-          Divider(height: 1, color: colors.border),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildWordSearchResults(PulpitColors colors) {
-    if (_wordSearchQuery.trim().isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                Icons.travel_explore_rounded,
-                size: 44,
-                color: colors.textSecondary.withValues(alpha: 0.3),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'Search across the whole Bible',
-                style: PulpitFonts.inter(
-                  fontSize: 14,
-                  fontWeight: FontWeight.w600,
-                  color: colors.textSecondary,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Type a word or phrase above to find every verse that mentions it.',
-                textAlign: TextAlign.center,
-                style: PulpitFonts.inter(
-                  fontSize: 12,
-                  color: colors.textSecondary.withValues(alpha: 0.7),
-                  height: 1.4,
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    if (_searching) {
-      return Center(child: CircularProgressIndicator(color: colors.accent));
-    }
-
-    if (_searchResults.isEmpty) {
-      return Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                Icons.search_off_rounded,
-                size: 44,
-                color: colors.textSecondary.withValues(alpha: 0.3),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'No verses found for "$_wordSearchQuery"',
-                textAlign: TextAlign.center,
-                style: PulpitFonts.inter(fontSize: 13, color: colors.textSecondary),
-              ),
-            ],
-          ),
-        ),
-      );
-    }
-
-    return ListView.builder(
-      physics: const AlwaysScrollableScrollPhysics(
-        parent: BouncingScrollPhysics(),
-      ),
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
-      itemCount: _searchResults.length,
-      itemBuilder: (ctx, i) {
-        final hit = _searchResults[i];
-        return _SearchResultTile(
-          hit: hit,
-          colors: colors,
-          onTap: () => _insertSearchHit(hit),
-        ).animate().fadeIn(
-          delay: Duration(milliseconds: 20 * (i.clamp(0, 15))),
-          duration: 200.ms,
-        );
-      },
-    );
-  }
-
-  Widget _buildQuickRefBar(PulpitColors colors) {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(20, 8, 20, 4),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Label
-          Row(
-            children: [
-              Icon(Icons.bolt_rounded, size: 14, color: colors.accent),
-              const SizedBox(width: 4),
-              Text(
-                'Quick Reference',
-                style: PulpitFonts.inter(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: colors.accent,
-                  letterSpacing: 0.3,
-                ),
-              ),
-              const Spacer(),
-              Text(
-                'e.g. "Rom 8:28" or "John 3:16"',
-                style: PulpitFonts.inter(
-                  fontSize: 10,
-                  color: colors.textSecondary,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          // Input row
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _quickRefController,
-                  focusNode: _quickRefFocusNode,
-                  autofocus: true,
-                  style: PulpitFonts.inter(
-                    color: colors.textPrimary,
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
-                  ),
-                  decoration: InputDecoration(
-                    hintText: 'Type a reference...',
-                    hintStyle: PulpitFonts.inter(
-                      color: colors.textSecondary,
-                      fontSize: 14,
-                    ),
-                    prefixIcon: Icon(
-                      Icons.search_rounded,
-                      color: _quickRefParsed != null
-                          ? colors.accent
-                          : colors.textSecondary,
-                      size: 18,
-                    ),
-                    suffixIcon: _quickRefText.isNotEmpty
-                        ? GestureDetector(
-                            onTap: () {
-                              HapticFeedback.selectionClick();
-                              _quickRefController.clear();
-                              _onQuickRefChanged('');
-                            },
-                            child: Icon(
-                              Icons.close_rounded,
-                              size: 16,
-                              color: colors.textSecondary,
-                            ),
-                          )
-                        : null,
-                    filled: true,
-                    fillColor: colors.card,
-                    border: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: BorderSide(color: colors.border),
-                    ),
-                    enabledBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: BorderSide(color: colors.border),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderRadius: BorderRadius.circular(10),
-                      borderSide: BorderSide(
-                        color: _quickRefParsed != null
-                            ? colors.accent
-                            : colors.border,
-                        width: 1.5,
-                      ),
-                    ),
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
-                  ),
-                  onChanged: _onQuickRefChanged,
-                  onSubmitted: (_) {
-                    if (_quickRefParsed != null) _insertQuickRef();
-                  },
-                  textInputAction: TextInputAction.done,
-                ),
-              ),
-              AnimatedSize(
-                duration: const Duration(milliseconds: 200),
-                curve: Curves.easeOutCubic,
-                child: _quickRefParsed != null
-                    ? Padding(
-                        padding: const EdgeInsets.only(left: 8),
-                        child: GestureDetector(
-                          onTap: _insertQuickRef,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 10,
-                            ),
-                            decoration: BoxDecoration(
-                              color: colors.accent,
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Text(
-                              'Insert',
-                              style: PulpitFonts.inter(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: colors.background,
-                              ),
-                            ),
-                          ),
-                        ),
-                      )
-                    : const SizedBox.shrink(),
-              ),
-            ],
-          ),
-          if (_quickRefParsed != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 6),
-              child: Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      color: colors.accent.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: colors.accent.withValues(alpha: 0.3),
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.menu_book_rounded,
-                          size: 12,
-                          color: colors.accent,
-                        ),
-                        const SizedBox(width: 5),
-                        Text(
-                          _quickRefLabel,
-                          style: PulpitFonts.inter(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: colors.accent,
-                          ),
-                        ),
-                        const SizedBox(width: 5),
-                        Text(
-                          '· $_selectedTranslation',
-                          style: PulpitFonts.inter(
-                            fontSize: 11,
-                            color: colors.accent.withValues(alpha: 0.7),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          if (_quickSuggestions.isNotEmpty && _quickRefParsed == null)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: _quickSuggestions.map((book) {
-                  // Suggestion chips used to be flat bordered boxes —
-                  // identical to plain static text. A little elevation,
-                  // accent tint, and an animated tap response is what makes
-                  // this actually read as "live autocomplete" instead of a
-                  // static hint the user has to notice on their own.
-                  return _QuickRefSuggestionChip(
-                    label: book.name,
-                    colors: colors,
-                    onTap: () {
-                      HapticFeedback.selectionClick();
-                      _quickRefController.text = '${book.name} ';
-                      _quickRefController.selection =
-                          TextSelection.fromPosition(
-                        TextPosition(
-                          offset: _quickRefController.text.length,
-                        ),
-                      );
-                      _onQuickRefChanged(_quickRefController.text);
-                      _quickRefFocusNode.requestFocus();
-                    },
-                  );
-                }).toList(),
-              ),
-            ),
-          const SizedBox(height: 8),
-          Divider(height: 1, color: colors.border),
-        ],
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = widget.colors;
-    return Container(
-      height: MediaQuery.of(context).size.height * 0.88,
-      decoration: BoxDecoration(
-        color: colors.surface,
-        borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-      ),
-      child: Column(
-        children: [
-          _buildHandle(colors),
-          _buildPickerHeader(colors),
-          _buildModeToggle(colors),
-          if (_searchMode) _buildWordSearchBar(colors) else _buildQuickRefBar(colors),
-          if (!_searchMode) _buildStepIndicator(colors),
-          Expanded(
-            child: _searchMode
-                ? _buildWordSearchResults(colors)
-                : SlideTransition(
-                    position: _slideAnimation,
-                    child: _buildCurrentStep(colors),
-                  ),
-          ),
-          if (!_searchMode && _selectedVerses.isNotEmpty) _buildInsertBar(colors),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildHandle(PulpitColors colors) {
-    return Padding(
-      padding: const EdgeInsets.only(top: 12, bottom: 4),
-      child: Container(
-        width: 40,
-        height: 4,
-        decoration: BoxDecoration(
-          color: colors.border,
-          borderRadius: BorderRadius.circular(2),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildPickerHeader(PulpitColors colors) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-      child: Row(
-        children: [
-          if (!_searchMode && _step > 0)
-            GestureDetector(
-              onTap: () {
-                HapticFeedback.lightImpact();
-                if (_step == 1) {
-                  _selectedBook = null;
-                  _goToStep(0);
-                } else if (_step == 2) {
-                  _selectedChapter = null;
-                  _selectedVerses = {};
-                  _chapterVerses = [];
-                  _goToStep(1);
-                }
-              },
-              child: Container(
-                margin: const EdgeInsets.only(right: 10),
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: colors.card,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Icon(
-                  Icons.arrow_back_ios_rounded,
-                  size: 14,
-                  color: colors.textPrimary,
-                ),
-              ),
-            ),
-          Text(
-            _searchMode
-                ? 'Search Scripture'
-                : _step == 0
-                    ? 'Choose Book'
-                    : _step == 1
-                        ? 'Choose Chapter'
-                        : 'Choose Verses',
-            style: PulpitFonts.inter(
-              fontSize: 17,
-              fontWeight: FontWeight.w700,
-              color: colors.textPrimary,
-            ),
-          ),
-          const Spacer(),
-          // Translation selector
-          GestureDetector(
-            onTap: () {
-              HapticFeedback.lightImpact();
-              final options = ['KJV', 'NIV', 'ESV', 'NLT', 'NKJV', 'NASB', 'CSB', 'AMP'];
-              showModalBottomSheet<void>(
-                context: context,
-                backgroundColor: colors.card,
-                shape: const RoundedRectangleBorder(
-                  borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-                ),
-                builder: (ctx) => SafeArea(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const SizedBox(height: 12),
-                      Container(
-                        width: 40,
-                        height: 4,
-                        decoration: BoxDecoration(
-                          color: colors.border,
-                          borderRadius: BorderRadius.circular(2),
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                      ...options.map((t) => ListTile(
-                        title: Text(
-                          t,
-                          style: PulpitFonts.inter(
-                            fontWeight: t == _selectedTranslation
-                                ? FontWeight.w700
-                                : FontWeight.w400,
-                            color: t == _selectedTranslation
-                                ? colors.accent
-                                : colors.textPrimary,
-                          ),
-                        ),
-                        trailing: t == _selectedTranslation
-                            ? Icon(Icons.check_rounded, color: colors.accent)
-                            : null,
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          setState(() => _selectedTranslation = t);
-                          Navigator.pop(ctx);
-                        },
-                      )),
-                      const SizedBox(height: 8),
-                    ],
-                  ),
-                ),
-              );
-            },
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-              decoration: BoxDecoration(
-                color: colors.accent.withValues(alpha: 0.1),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Text(
-                _selectedTranslation,
-                style: PulpitFonts.inter(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: colors.accent,
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildStepIndicator(PulpitColors colors) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
-      child: Row(
-        children: List.generate(3, (i) {
-          final active = i <= _step;
-          return Expanded(
-            child: Container(
-              margin: EdgeInsets.only(right: i < 2 ? 6 : 0),
-              height: 3,
-              decoration: BoxDecoration(
-                color: active
-                    ? colors.accent
-                    : colors.border,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-          );
-        }),
-      ),
-    );
-  }
-
-  Widget _buildCurrentStep(PulpitColors colors) {
-    return switch (_step) {
-      0 => _buildBookStep(colors),
-      1 => _buildChapterStep(colors),
-      _ => _buildVerseStep(colors),
-    };
-  }
-
-  Widget _buildBookStep(PulpitColors colors) {
-    final filtered = _filteredBooks;
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(20, 12, 20, 8),
-          child: TextField(
-            controller: _searchController,
-            style: PulpitFonts.inter(color: colors.textPrimary, fontSize: 14),
-            decoration: InputDecoration(
-              hintText: 'Search books...',
-              hintStyle: PulpitFonts.inter(
-                color: colors.textSecondary,
-                fontSize: 14,
-              ),
-              prefixIcon: Icon(
-                Icons.search_rounded,
-                color: colors.textSecondary,
-                size: 18,
-              ),
-              filled: true,
-              fillColor: colors.card,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: BorderSide(color: colors.border),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: BorderSide(color: colors.border),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(10),
-                borderSide: BorderSide(color: colors.accent, width: 1.5),
-              ),
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 12,
-                vertical: 10,
-              ),
-            ),
-            onChanged: (v) => setState(() => _searchQuery = v),
-          ),
-        ),
-        Expanded(
-          child: ListView.builder(
-            physics: const AlwaysScrollableScrollPhysics(
-              parent: BouncingScrollPhysics(),
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 12),
-            itemCount: filtered.length,
-            itemBuilder: (ctx, i) {
-              final book = filtered[i];
-              return ListTile(
-                dense: true,
-                title: Text(
-                  book.name,
-                  style: PulpitFonts.inter(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w500,
-                    color: colors.textPrimary,
-                  ),
-                ),
-                trailing: Text(
-                  '${book.chapters.length} ch.',
-                  style: PulpitFonts.inter(
-                    fontSize: 12,
-                    color: colors.textSecondary,
-                  ),
-                ),
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  setState(() {
-                    _selectedBook = book.name;
-                    _selectedChapter = null;
-                    _selectedVerses = {};
-                    _chapterVerses = [];
-                    _searchQuery = '';
-                    _searchController.clear();
-                  });
-                  _goToStep(1);
-                },
-              );
-            },
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _buildChapterStep(PulpitColors colors) {
-    final count = _chapterCount;
-    return GridView.builder(
-      physics: const AlwaysScrollableScrollPhysics(
-        parent: BouncingScrollPhysics(),
-      ),
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 5,
-        crossAxisSpacing: 8,
-        mainAxisSpacing: 8,
-        childAspectRatio: 1,
-      ),
-      itemCount: count,
-      itemBuilder: (ctx, i) {
-        final ch = i + 1;
-        final selected = _selectedChapter == ch;
-        return GestureDetector(
-          onTap: () {
-            HapticFeedback.selectionClick();
-            setState(() {
-              _selectedChapter = ch;
-              _selectedVerses = {};
-              _chapterVerses = [];
-            });
-            _loadChapter();
-            _goToStep(2);
-          },
-          child: Container(
-            decoration: BoxDecoration(
-              color: selected
-                  ? colors.accent
-                  : colors.card,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: selected ? colors.accent : colors.border,
-              ),
-            ),
-            alignment: Alignment.center,
-            child: Text(
-              '$ch',
-              style: PulpitFonts.inter(
-                fontSize: 14,
-                fontWeight: FontWeight.w600,
-                color: selected ? colors.background : colors.textPrimary,
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildVerseStep(PulpitColors colors) {
-    if (_loadingChapter) {
-      return Center(child: CircularProgressIndicator(color: colors.accent));
-    }
-    final verseCount = _verseCount;
-    return GridView.builder(
-      physics: const AlwaysScrollableScrollPhysics(
-        parent: BouncingScrollPhysics(),
-      ),
-      padding: const EdgeInsets.fromLTRB(20, 12, 20, 80),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 5,
-        crossAxisSpacing: 8,
-        mainAxisSpacing: 8,
-        childAspectRatio: 1,
-      ),
-      itemCount: verseCount,
-      itemBuilder: (ctx, i) {
-        final v = i + 1;
-        final selected = _selectedVerses.contains(v);
-        return GestureDetector(
-          onTap: () {
-            HapticFeedback.selectionClick();
-            setState(() {
-              // Toggle this verse in/out of the set — a pastor can pick as
-              // many verses as they want, contiguous or not (e.g. 1-3 AND 7),
-              // matching the same selection model as the Bible tab reader.
-              if (selected) {
-                _selectedVerses.remove(v);
-              } else {
-                _selectedVerses.add(v);
-              }
-            });
-          },
-          child: Container(
-            decoration: BoxDecoration(
-              color: selected
-                  ? colors.accent.withValues(alpha: 0.15)
-                  : colors.card,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: selected ? colors.accent : colors.border,
-                width: selected ? 2 : 1,
-              ),
-            ),
-            alignment: Alignment.center,
-            child: Text(
-              '$v',
-              style: PulpitFonts.inter(
-                fontSize: 13,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
-                color: selected ? colors.accent : colors.textPrimary,
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildInsertBar(PulpitColors colors) {
-    final ref = _currentRef;
-    return SafeArea(
-      top: false,
-      child: Container(
-        padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
-        decoration: BoxDecoration(
-          color: colors.surface,
-          border: Border(top: BorderSide(color: colors.border)),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Flexible(
-                        child: Text(
-                          ref,
-                          overflow: TextOverflow.ellipsis,
-                          style: PulpitFonts.inter(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                            color: colors.textPrimary,
-                          ),
-                        ),
-                      ),
-                      if (_selectedVerses.length > 1) ...[
-                        const SizedBox(width: 8),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                          decoration: BoxDecoration(
-                            color: colors.accent.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            '${_selectedVerses.length} verses',
-                            style: PulpitFonts.inter(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              color: colors.accent,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                  Text(
-                    _selectedTranslation,
-                    style: PulpitFonts.inter(
-                      fontSize: 12,
-                      color: colors.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            GestureDetector(
-              onTap: () {
-                if (_selectedVerses.isEmpty) return;
-                HapticFeedback.mediumImpact();
-                // One scripture block per contiguous run, so a selection like
-                // "1-3, 7" becomes two separate blocks — mirrors how the
-                // Bible tab's "Add to Sermon" action behaves.
-                for (final refStr in _selectionRefs()) {
-                  widget.onInsert(refStr, _selectedTranslation);
-                }
-                Navigator.pop(context);
-              },
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 20,
-                  vertical: 12,
-                ),
-                decoration: BoxDecoration(
-                  color: colors.accent,
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Text(
-                  'Insert',
-                  style: PulpitFonts.inter(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    color: colors.background,
-                  ),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// One tab of the Reference / Search-by-Word segmented toggle atop the
-/// scripture picker.
-class _ModeToggleTab extends StatelessWidget {
-  final String label;
-  final IconData icon;
-  final bool selected;
-  final PulpitColors colors;
-  final VoidCallback onTap;
-
-  const _ModeToggleTab({
-    required this.label,
-    required this.icon,
-    required this.selected,
-    required this.colors,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: PulpitMotion.standard,
-        curve: PulpitMotion.curve,
-        padding: const EdgeInsets.symmetric(vertical: 9),
-        decoration: BoxDecoration(
-          color: selected ? colors.accent : Colors.transparent,
-          borderRadius: BorderRadius.circular(9),
-        ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              icon,
-              size: 14,
-              color: selected ? colors.background : colors.textSecondary,
-            ),
-            const SizedBox(width: 6),
-            Text(
-              label,
-              style: PulpitFonts.inter(
-                fontSize: 12,
-                fontWeight: FontWeight.w700,
-                color: selected ? colors.background : colors.textSecondary,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-/// A single verse result row inside the word-search results list.
-class _SearchResultTile extends StatefulWidget {
-  final ScriptureSearchHit hit;
-  final PulpitColors colors;
-  final VoidCallback onTap;
-
-  const _SearchResultTile({
-    required this.hit,
-    required this.colors,
-    required this.onTap,
-  });
-
-  @override
-  State<_SearchResultTile> createState() => _SearchResultTileState();
-}
-
-class _SearchResultTileState extends State<_SearchResultTile> {
-  bool _pressed = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = widget.colors;
-    return GestureDetector(
-      onTapDown: (_) => setState(() => _pressed = true),
-      onTapCancel: () => setState(() => _pressed = false),
-      onTapUp: (_) => setState(() => _pressed = false),
-      onTap: widget.onTap,
-      child: AnimatedScale(
-        scale: _pressed ? 0.98 : 1.0,
-        duration: PulpitMotion.fast,
-        curve: Curves.easeOut,
-        child: Container(
-          margin: const EdgeInsets.only(bottom: 8),
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: colors.card,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: colors.border),
-            boxShadow: _pressed ? [] : PulpitElevation.card(colors),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Icon(Icons.menu_book_rounded, size: 14, color: colors.accent),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      widget.hit.reference,
-                      style: PulpitFonts.inter(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: colors.textPrimary,
-                      ),
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: colors.accent.withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      widget.hit.translation,
-                      style: PulpitFonts.inter(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w700,
-                        color: colors.accent,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Text(
-                widget.hit.text,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: PulpitFonts.lora(
-                  fontSize: 13,
-                  color: colors.textSecondary,
-                  height: 1.4,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// Quick-reference book suggestion chip. A tiny lift + tap-scale is enough
-/// to make a plain text-in-a-box read as "live, tappable suggestion" rather
-/// than a static hint — cheap to add, and it's the kind of small motion
-/// that's largely absent from this app's flatter, border-only surfaces.
-class _QuickRefSuggestionChip extends StatefulWidget {
-  final String label;
-  final PulpitColors colors;
-  final VoidCallback onTap;
-
-  const _QuickRefSuggestionChip({
-    required this.label,
-    required this.colors,
-    required this.onTap,
-  });
-
-  @override
-  State<_QuickRefSuggestionChip> createState() =>
-      _QuickRefSuggestionChipState();
-}
-
-class _QuickRefSuggestionChipState extends State<_QuickRefSuggestionChip> {
-  bool _pressed = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = widget.colors;
-    return GestureDetector(
-      onTapDown: (_) => setState(() => _pressed = true),
-      onTapCancel: () => setState(() => _pressed = false),
-      onTapUp: (_) => setState(() => _pressed = false),
-      onTap: widget.onTap,
-      child: AnimatedScale(
-        scale: _pressed ? 0.94 : 1.0,
-        duration: const Duration(milliseconds: 100),
-        curve: Curves.easeOut,
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 150),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          decoration: BoxDecoration(
-            color: colors.accentSoft,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: colors.accent.withValues(alpha: 0.5),
-              width: 1,
-            ),
-            boxShadow: _pressed
-                ? []
-                : [
-                    BoxShadow(
-                      color: colors.accent.withValues(alpha: 0.15),
-                      blurRadius: 6,
-                      offset: const Offset(0, 2),
-                    ),
-                  ],
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(
-                Icons.menu_book_rounded,
-                size: 12,
-                color: colors.accent,
-              ),
-              const SizedBox(width: 5),
-              Text(
-                widget.label,
-                style: PulpitFonts.inter(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: colors.textPrimary,
-                ),
-              ),
-            ],
-          ),
         ),
       ),
     );

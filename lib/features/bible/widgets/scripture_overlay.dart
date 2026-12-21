@@ -35,10 +35,16 @@ Future<void> showScriptureOverlay({
       barrierColor: Colors.transparent,
       transitionDuration: const Duration(milliseconds: 320),
       reverseTransitionDuration: const Duration(milliseconds: 220),
-      pageBuilder: (_, _, _) => _ScriptureOverlay(
-        initialReference: reference,
-        initialTranslation: translation,
-        onAddToSermon: onAddToSermon,
+      // A transparent Material gives the overlay's Text widgets a default
+      // text style. Without it every line rendered with Flutter's
+      // "missing Material" doubled yellow underline.
+      pageBuilder: (_, _, _) => Material(
+        type: MaterialType.transparency,
+        child: _ScriptureOverlay(
+          initialReference: reference,
+          initialTranslation: translation,
+          onAddToSermon: onAddToSermon,
+        ),
       ),
       transitionsBuilder: (context, animation, secondaryAnimation, child) {
         final fade = CurvedAnimation(parent: animation, curve: Curves.easeOut);

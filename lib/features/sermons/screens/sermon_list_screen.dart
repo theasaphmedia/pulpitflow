@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:go_router/go_router.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:intl/intl.dart';
 
 import '../../../core/theme/app_theme.dart';
@@ -10,6 +11,8 @@ import '../../../core/constants/scripture_data.dart';
 import '../../../data/models/sermon_model.dart';
 import '../../../shared/state/sermon_provider.dart';
 import '../../../shared/state/theme_provider.dart';
+import '../../../shared/widgets/brand.dart';
+import '../../../shared/widgets/theme_picker.dart';
 import '../../../shared/widgets/pulpit_ui.dart'
     show
         PulpitCard,
@@ -29,6 +32,7 @@ class _SermonListScreenState extends ConsumerState<SermonListScreen> {
   final TextEditingController _searchController = TextEditingController();
   String _searchQuery = '';
   bool _isSearching = false;
+  SermonStatus? _statusFilter; // null = All
 
   @override
   void dispose() {
@@ -36,7 +40,10 @@ class _SermonListScreenState extends ConsumerState<SermonListScreen> {
     super.dispose();
   }
 
-  List<Sermon> _filterSermons(List<Sermon> sermons) {
+  List<Sermon> _filterSermons(List<Sermon> all) {
+    final sermons = _statusFilter == null
+        ? all
+        : all.where((s) => s.status == _statusFilter).toList();
     if (_searchQuery.isEmpty) return sermons;
     final q = _searchQuery.toLowerCase();
     return sermons.where((s) {
@@ -63,6 +70,7 @@ class _SermonListScreenState extends ConsumerState<SermonListScreen> {
           children: [
             _buildHeader(context, colors, pulpitTheme),
             if (_isSearching) _buildSearchBar(colors),
+            _buildStatusChips(colors, sermonsAsync.value ?? const []),
             Expanded(
               child: CustomScrollView(
                 physics: const AlwaysScrollableScrollPhysics(
@@ -106,7 +114,8 @@ class _SermonListScreenState extends ConsumerState<SermonListScreen> {
                     ],
                     data: (sermons) {
                       final filtered = _filterSermons(sermons);
-                      return filtered.isEmpty && _searchQuery.isNotEmpty
+                      return filtered.isEmpty &&
+                              (_searchQuery.isNotEmpty || _statusFilter != null)
                           ? [
                               SliverFillRemaining(
                                 hasScrollBody: false,
@@ -137,76 +146,162 @@ class _SermonListScreenState extends ConsumerState<SermonListScreen> {
     PulpitColors colors,
     PulpitTheme pulpitTheme,
   ) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(24, 20, 16, 12),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'PulpitFlow',
-                style: PulpitFonts.cormorantGaramond(
-                  fontSize: 32,
-                  fontWeight: FontWeight.w700,
-                  color: colors.accent,
-                  letterSpacing: 0.5,
-                ),
+    Widget round(
+      IconData icon,
+      String tip,
+      VoidCallback onTap, {
+      bool active = false,
+    }) {
+      return Tooltip(
+        message: tip,
+        child: Material(
+          color: active ? colors.textPrimary : colors.card,
+          shape: const CircleBorder(),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: () {
+              HapticFeedback.lightImpact();
+              onTap();
+            },
+            child: SizedBox(
+              width: 44,
+              height: 44,
+              child: Icon(
+                icon,
+                size: 20,
+                color: active ? colors.background : colors.textPrimary,
               ),
-              Text(
-                'Your sermon library',
-                style: PulpitFonts.inter(
-                  fontSize: 13,
-                  color: colors.textSecondary,
-                  letterSpacing: 0.2,
-                ),
-              ),
-            ],
+            ),
           ),
-          Row(
-            children: [
-              // Search button
-              IconButton(
-                onPressed: () {
-                  HapticFeedback.lightImpact();
-                  setState(() {
-                    _isSearching = !_isSearching;
-                    if (!_isSearching) {
-                      _searchQuery = '';
-                      _searchController.clear();
-                    }
-                  });
-                },
-                icon: Icon(
-                  _isSearching
-                      ? Icons.search_off_rounded
-                      : Icons.search_rounded,
-                  color: _isSearching ? colors.accent : colors.textSecondary,
-                  size: 22,
+        ),
+      );
+    }
+
+    final total = ref.watch(sermonProvider).value?.length ?? 0;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 16, 16, 14),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  total == 0 ? 'SERMONS' : 'SERMONS · $total',
+                  style: PulpitType.eyebrow(colors.textSecondary),
                 ),
-                tooltip: _isSearching ? 'Close search' : 'Search sermons',
-              ),
-              // Theme picker
-              IconButton(
-                onPressed: () {
-                  HapticFeedback.lightImpact();
-                  _showThemePicker(context, colors, pulpitTheme);
-                },
-                icon: Icon(
-                  colors.isDark
-                      ? Icons.light_mode_rounded
-                      : Icons.dark_mode_rounded,
-                  color: colors.textSecondary,
-                  size: 22,
+                const SizedBox(height: 6),
+                Semantics(
+                  header: true,
+                  label: 'Your sermons',
+                  child: ExcludeSemantics(
+                    child: Text.rich(
+                      TextSpan(
+                        children: [
+                          const TextSpan(text: 'Your '),
+                          TextSpan(
+                            text: 'sermons',
+                            style: PulpitType.accentItalic(colors, size: 36),
+                          ),
+                        ],
+                      ),
+                      style: PulpitType.headline(colors, size: 36),
+                    ),
+                  ),
                 ),
-                tooltip: 'Change theme',
-              ),
-            ],
+              ],
+            ),
+          ),
+          round(
+            _isSearching
+                ? PhosphorIconsLight.x
+                : PhosphorIconsLight.magnifyingGlass,
+            _isSearching ? 'Close search' : 'Search sermons',
+            () => setState(() {
+              _isSearching = !_isSearching;
+              if (!_isSearching) {
+                _searchQuery = '';
+                _searchController.clear();
+              }
+            }),
+            active: _isSearching,
+          ),
+          const SizedBox(width: 8),
+          round(
+            colors.isDark ? PhosphorIconsLight.sun : PhosphorIconsLight.moon,
+            'Change theme',
+            () => showPulpitThemePicker(context),
           ),
         ],
       ),
     ).animate().fadeIn(duration: 400.ms).slideY(begin: -0.1, end: 0);
+  }
+
+  /// Pill filters, the pattern readers already know from Bible apps:
+  /// the active pill is filled, the rest sit quietly on the card colour.
+  Widget _buildStatusChips(PulpitColors colors, List<Sermon> sermons) {
+    int count(SermonStatus? st) => st == null
+        ? sermons.length
+        : sermons.where((s) => s.status == st).length;
+    const options = [
+      (null, 'All'),
+      (SermonStatus.draft, 'Drafts'),
+      (SermonStatus.ready, 'Ready'),
+      (SermonStatus.preached, 'Preached'),
+    ];
+    return SizedBox(
+      height: 52,
+      child: ListView(
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+        children: [
+          for (final (status, label) in options) ...[
+            Builder(
+              builder: (context) {
+                final selected = _statusFilter == status;
+                final n = count(status);
+                return Semantics(
+                  button: true,
+                  selected: selected,
+                  label: '$label, $n',
+                  excludeSemantics: true,
+                  child: Material(
+                    color: selected ? colors.textPrimary : colors.card,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        setState(() => _statusFilter = status);
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Center(
+                          child: Text(
+                            n > 0 && status != null ? '$label  $n' : label,
+                            style: PulpitFonts.inter(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: selected
+                                  ? colors.background
+                                  : colors.textPrimary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+            const SizedBox(width: 8),
+          ],
+        ],
+      ),
+    );
   }
 
   Widget _buildSearchBar(PulpitColors colors) {
@@ -273,9 +368,25 @@ class _SermonListScreenState extends ConsumerState<SermonListScreen> {
         ),
       ];
     }
+    final next = _upNext(sermons);
+    final showNext =
+        next != null && _searchQuery.isEmpty && _statusFilter == null;
+    if (showNext) sermons = [...sermons]..remove(next);
     return [
+      if (showNext)
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+          sliver: SliverToBoxAdapter(
+            child: _UpNextBlock(
+              sermon: next,
+              palette: pulpitTheme.palette,
+              onOpen: () => context.push('/sermons/${next.id}/edit'),
+              onPreach: () => context.push('/sermons/${next.id}/preach'),
+            ).animate().fadeIn(duration: 400.ms),
+          ),
+        ),
       SliverPadding(
-        padding: const EdgeInsets.fromLTRB(20, 4, 20, 100),
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 140),
         sliver: SliverList.builder(
           itemCount: sermons.length,
           itemBuilder: (context, index) {
@@ -299,6 +410,22 @@ class _SermonListScreenState extends ConsumerState<SermonListScreen> {
     ];
   }
 
+  /// The next sermon scheduled for today or later that is not yet preached.
+  Sermon? _upNext(List<Sermon> sermons) {
+    final today = DateUtils.dateOnly(DateTime.now());
+    final upcoming =
+        sermons
+            .where(
+              (s) =>
+                  s.scheduledDate != null &&
+                  s.status != SermonStatus.preached &&
+                  !DateUtils.dateOnly(s.scheduledDate!).isBefore(today),
+            )
+            .toList()
+          ..sort((a, b) => a.scheduledDate!.compareTo(b.scheduledDate!));
+    return upcoming.isEmpty ? null : upcoming.first;
+  }
+
   // Was a hand-rolled Column with a plain fadeIn — meanwhile a fully-built
   // PulpitEmptyState widget (illustrated icon + staggered fade/slide-in) sat
   // unused in pulpit_ui.dart. Same "duplicate path, only one half wired up"
@@ -316,12 +443,13 @@ class _SermonListScreenState extends ConsumerState<SermonListScreen> {
     return FloatingActionButton.extended(
       onPressed: () => _showCreateSermonSheet(context, colors),
       backgroundColor: colors.accent,
-      foregroundColor: colors.background,
-      elevation: 4,
-      icon: const Icon(Icons.add_rounded),
+      foregroundColor: colors.onAccent,
+      elevation: 2,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      icon: const Icon(PhosphorIconsLight.plus),
       label: Text(
         'New Sermon',
-        style: PulpitFonts.inter(fontWeight: FontWeight.w600, fontSize: 14),
+        style: PulpitFonts.inter(fontWeight: FontWeight.w700, fontSize: 15),
       ),
     ).animate().fadeIn(delay: 400.ms).slideY(begin: 0.5, end: 0);
   }
@@ -330,111 +458,6 @@ class _SermonListScreenState extends ConsumerState<SermonListScreen> {
     HapticFeedback.selectionClick();
     final updated = sermon.copyWith(status: status);
     await ref.read(sermonProvider.notifier).updateSermon(updated);
-  }
-
-  void _showThemePicker(
-    BuildContext context,
-    PulpitColors colors,
-    PulpitTheme current,
-  ) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (context) => Container(
-        decoration: BoxDecoration(
-          color: colors.surface,
-          borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
-        ),
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Center(
-              child: Container(
-                width: 40,
-                height: 4,
-                decoration: BoxDecoration(
-                  color: colors.border,
-                  borderRadius: BorderRadius.circular(2),
-                ),
-              ),
-            ),
-            const SizedBox(height: 20),
-            Text(
-              'Theme',
-              style: PulpitFonts.cormorantGaramond(
-                fontSize: 24,
-                fontWeight: FontWeight.w600,
-                color: colors.textPrimary,
-              ),
-            ),
-            const SizedBox(height: 16),
-            ...PulpitTheme.values.map((theme) {
-              final tc = PulpitColors.of(theme);
-              final isSelected = theme == current;
-              return GestureDetector(
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  ref.read(themeProvider.notifier).setTheme(theme);
-                  Navigator.pop(context);
-                },
-                child: Container(
-                  margin: const EdgeInsets.only(bottom: 8),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 12,
-                  ),
-                  decoration: BoxDecoration(
-                    color: isSelected
-                        ? colors.accent.withValues(alpha: 0.1)
-                        : colors.card,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(
-                      color: isSelected ? colors.accent : colors.border,
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 32,
-                        height: 32,
-                        decoration: BoxDecoration(
-                          color: tc.background,
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: tc.accent, width: 2),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Text(
-                        theme.displayName,
-                        style: PulpitFonts.inter(
-                          fontSize: 14,
-                          fontWeight: isSelected
-                              ? FontWeight.w600
-                              : FontWeight.w400,
-                          color: isSelected
-                              ? colors.accent
-                              : colors.textPrimary,
-                        ),
-                      ),
-                      const Spacer(),
-                      if (isSelected)
-                        Icon(
-                          Icons.check_circle_rounded,
-                          color: colors.accent,
-                          size: 18,
-                        ),
-                    ],
-                  ),
-                ),
-              );
-            }),
-            const SizedBox(height: 8),
-          ],
-        ),
-      ),
-    );
   }
 
   void _showCreateSermonSheet(BuildContext context, PulpitColors colors) {
@@ -681,170 +704,168 @@ class SermonCard extends StatelessWidget {
     return PulpitCard(
           colors: colors,
           onTap: onTap,
+          borderRadius: const BorderRadius.all(Radius.circular(14)),
           child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
                   children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            sermon.title,
-                            style: PulpitFonts.cormorantGaramond(
-                              fontSize: 20,
-                              fontWeight: FontWeight.w600,
-                              color: colors.textPrimary,
-                            ),
+                    Expanded(
+                      child: Text(
+                        sermon.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: PulpitFonts.display(
+                          fontSize: 19,
+                          fontWeight: FontWeight.w600,
+                          height: 1.25,
+                          color: colors.textPrimary,
+                        ),
+                      ),
+                    ),
+                    PopupMenuButton<String>(
+                      onSelected: (value) {
+                        // Delete itself still lands on the confirm
+                        // dialog's own mediumImpact when actually
+                        // confirmed — this is just "an option was
+                        // picked", same tier as every other menu/chip
+                        // selection in the app.
+                        HapticFeedback.selectionClick();
+                        if (value == 'duplicate') onDuplicate();
+                        if (value == 'delete') onDelete();
+                        if (value == 'draft') {
+                          onStatusChange(SermonStatus.draft);
+                        }
+                        if (value == 'ready') {
+                          onStatusChange(SermonStatus.ready);
+                        }
+                        if (value == 'preached') {
+                          onStatusChange(SermonStatus.preached);
+                        }
+                      },
+                      color: colors.card,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      icon: Icon(
+                        Icons.more_vert_rounded,
+                        color: colors.textSecondary,
+                        size: 20,
+                      ),
+                      itemBuilder: (context) => [
+                        PopupMenuItem(
+                          value: 'duplicate',
+                          child: _menuItem(
+                            Icons.copy_rounded,
+                            'Duplicate',
+                            colors.accent,
+                            colors,
                           ),
                         ),
-                        PopupMenuButton<String>(
-                          onSelected: (value) {
-                            // Delete itself still lands on the confirm
-                            // dialog's own mediumImpact when actually
-                            // confirmed — this is just "an option was
-                            // picked", same tier as every other menu/chip
-                            // selection in the app.
-                            HapticFeedback.selectionClick();
-                            if (value == 'duplicate') onDuplicate();
-                            if (value == 'delete') onDelete();
-                            if (value == 'draft') {
-                              onStatusChange(SermonStatus.draft);
-                            }
-                            if (value == 'ready') {
-                              onStatusChange(SermonStatus.ready);
-                            }
-                            if (value == 'preached') {
-                              onStatusChange(SermonStatus.preached);
-                            }
-                          },
-                          color: colors.card,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
+                        const PopupMenuDivider(),
+                        PopupMenuItem(
+                          value: 'draft',
+                          child: _menuItem(
+                            Icons.edit_outlined,
+                            'Mark as Draft',
+                            sermon.status == SermonStatus.draft
+                                ? colors.accent
+                                : colors.textSecondary,
+                            colors,
                           ),
-                          icon: Icon(
-                            Icons.more_vert_rounded,
-                            color: colors.textSecondary,
-                            size: 20,
+                        ),
+                        PopupMenuItem(
+                          value: 'ready',
+                          child: _menuItem(
+                            Icons.check_circle_outline,
+                            'Mark as Ready',
+                            sermon.status == SermonStatus.ready
+                                ? Colors.green
+                                : colors.textSecondary,
+                            colors,
                           ),
-                          itemBuilder: (context) => [
-                            PopupMenuItem(
-                              value: 'duplicate',
-                              child: _menuItem(
-                                Icons.copy_rounded,
-                                'Duplicate',
-                                colors.accent,
-                                colors,
-                              ),
-                            ),
-                            const PopupMenuDivider(),
-                            PopupMenuItem(
-                              value: 'draft',
-                              child: _menuItem(
-                                Icons.edit_outlined,
-                                'Mark as Draft',
-                                sermon.status == SermonStatus.draft
-                                    ? colors.accent
-                                    : colors.textSecondary,
-                                colors,
-                              ),
-                            ),
-                            PopupMenuItem(
-                              value: 'ready',
-                              child: _menuItem(
-                                Icons.check_circle_outline,
-                                'Mark as Ready',
-                                sermon.status == SermonStatus.ready
-                                    ? Colors.green
-                                    : colors.textSecondary,
-                                colors,
-                              ),
-                            ),
-                            PopupMenuItem(
-                              value: 'preached',
-                              child: _menuItem(
-                                Icons.mic_rounded,
-                                'Mark as Preached',
-                                sermon.status == SermonStatus.preached
-                                    ? colors.accent
-                                    : colors.textSecondary,
-                                colors,
-                              ),
-                            ),
-                            const PopupMenuDivider(),
-                            PopupMenuItem(
-                              value: 'delete',
-                              child: _menuItem(
-                                Icons.delete_outline_rounded,
-                                'Delete',
-                                Colors.red,
-                                colors,
-                              ),
-                            ),
-                          ],
+                        ),
+                        PopupMenuItem(
+                          value: 'preached',
+                          child: _menuItem(
+                            Icons.mic_rounded,
+                            'Mark as Preached',
+                            sermon.status == SermonStatus.preached
+                                ? colors.accent
+                                : colors.textSecondary,
+                            colors,
+                          ),
+                        ),
+                        const PopupMenuDivider(),
+                        PopupMenuItem(
+                          value: 'delete',
+                          child: _menuItem(
+                            Icons.delete_outline_rounded,
+                            'Delete',
+                            Colors.red,
+                            colors,
+                          ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 8),
-                    // Wrap instead of Row: three chips fit comfortably today,
-                    // but a longer status label or a double-digit scripture
-                    // count on the 360dp test device shouldn't be able to
-                    // push this off the edge of the card.
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        _buildChip(
-                          sermon.defaultTranslation,
-                          colors.accent,
-                          colors,
-                        ),
-                        _buildChip(
-                          '${sermon.scriptureCount} scripture${sermon.scriptureCount == 1 ? '' : 's'}',
-                          colors.textSecondary,
-                          colors,
-                        ),
-                        _buildStatusChip(sermon.status, colors),
-                      ],
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  [
+                    _statusLabel(sermon.status),
+                    sermon.defaultTranslation,
+                    '${sermon.scriptureCount} scripture${sermon.scriptureCount == 1 ? '' : 's'}',
+                  ].join(' · ').toUpperCase(),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: PulpitType.eyebrow(
+                    sermon.status == SermonStatus.ready
+                        ? colors.accent
+                        : colors.textSecondary,
+                  ).copyWith(fontSize: 10.5),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Edited ${_formatDate(sermon.updatedAt)}',
+                      style: PulpitType.caption(colors),
                     ),
-                    const SizedBox(height: 12),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'Edited ${_formatDate(sermon.updatedAt)}',
-                          style: PulpitFonts.inter(
-                            fontSize: 11,
-                            color: colors.textSecondary,
-                          ),
-                        ),
-                        GestureDetector(
+                    Semantics(
+                      button: true,
+                      label: 'Preach ${sermon.title}',
+                      excludeSemantics: true,
+                      child: Material(
+                        color: colors.textPrimary,
+                        borderRadius: BorderRadius.circular(10),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
                           onTap: () {
                             HapticFeedback.mediumImpact();
                             onPreach();
                           },
-                          child: Container(
+                          child: Padding(
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 6,
-                            ),
-                            decoration: BoxDecoration(
-                              color: colors.accent,
-                              borderRadius: BorderRadius.circular(20),
+                              horizontal: 16,
+                              vertical: 10,
                             ),
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 Icon(
-                                  Icons.mic_rounded,
-                                  size: 13,
+                                  PhosphorIconsFill.play,
+                                  size: 12,
                                   color: colors.background,
                                 ),
-                                const SizedBox(width: 4),
+                                const SizedBox(width: 6),
                                 Text(
                                   'Preach',
                                   style: PulpitFonts.inter(
-                                    fontSize: 12,
+                                    fontSize: 13,
                                     fontWeight: FontWeight.w700,
                                     color: colors.background,
                                   ),
@@ -853,11 +874,13 @@ class SermonCard extends StatelessWidget {
                             ),
                           ),
                         ),
-                      ],
+                      ),
                     ),
                   ],
                 ),
-              ),
+              ],
+            ),
+          ),
         )
         .animate()
         .fadeIn(
@@ -866,6 +889,12 @@ class SermonCard extends StatelessWidget {
         )
         .slideY(begin: 0.08, end: 0);
   }
+
+  String _statusLabel(SermonStatus s) => switch (s) {
+    SermonStatus.draft => 'Draft',
+    SermonStatus.ready => 'Ready',
+    SermonStatus.preached => 'Preached',
+  };
 
   Widget _menuItem(
     IconData icon,
@@ -885,73 +914,6 @@ class SermonCard extends StatelessWidget {
     );
   }
 
-  Widget _buildChip(String label, Color color, PulpitColors colors) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: color.withValues(alpha: 0.25), width: 1),
-      ),
-      child: Text(
-        label,
-        style: PulpitFonts.inter(
-          fontSize: 11,
-          fontWeight: FontWeight.w600,
-          color: color == colors.accent ? colors.accent : colors.textSecondary,
-        ),
-      ),
-    );
-  }
-
-  Widget _buildStatusChip(SermonStatus status, PulpitColors colors) {
-    Color color;
-    String label;
-    IconData icon;
-
-    switch (status) {
-      case SermonStatus.draft:
-        color = colors.textSecondary;
-        label = 'Draft';
-        icon = Icons.edit_rounded;
-        break;
-      case SermonStatus.ready:
-        color = Colors.green;
-        label = 'Ready';
-        icon = Icons.check_circle_rounded;
-        break;
-      case SermonStatus.preached:
-        color = colors.accent;
-        label = 'Preached';
-        icon = Icons.mic_rounded;
-        break;
-    }
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(6),
-        border: Border.all(color: color.withValues(alpha: 0.25), width: 1),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(icon, size: 9, color: color),
-          const SizedBox(width: 4),
-          Text(
-            label,
-            style: PulpitFonts.inter(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: color,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   String _formatDate(DateTime date) {
     final now = DateTime.now();
     final diff = now.difference(date);
@@ -959,5 +921,158 @@ class SermonCard extends StatelessWidget {
     if (diff.inDays == 1) return 'yesterday';
     if (diff.inDays < 7) return '${diff.inDays} days ago';
     return DateFormat('MMM d').format(date);
+  }
+}
+
+// ── Up next ─────────────────────────────────────────────────────────────────
+
+/// The next scheduled sermon, set in the old-gold block with one dark tile.
+class _UpNextBlock extends StatelessWidget {
+  const _UpNextBlock({
+    required this.sermon,
+    required this.palette,
+    required this.onOpen,
+    required this.onPreach,
+  });
+
+  final Sermon sermon;
+  final PulpitPalette palette;
+  final VoidCallback onOpen;
+  final VoidCallback onPreach;
+
+  String _when(BuildContext context) {
+    final locale = Localizations.localeOf(context).toString();
+    final today = DateUtils.dateOnly(DateTime.now());
+    final d = DateUtils.dateOnly(sermon.scheduledDate!);
+    final days = d.difference(today).inDays;
+    if (days == 0) return 'Today';
+    if (days == 1) return 'Tomorrow';
+    if (days < 7) return 'This ${DateFormat('EEEE', locale).format(d)}';
+    return DateFormat('EEE d MMM', locale).format(d);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = BlockTones.of(palette);
+    final when = _when(context);
+    final meta = [
+      switch (sermon.status) {
+        SermonStatus.draft => 'Draft',
+        SermonStatus.ready => 'Ready',
+        SermonStatus.preached => 'Preached',
+      },
+      sermon.defaultTranslation,
+      '${sermon.scriptureCount} scripture${sermon.scriptureCount == 1 ? '' : 's'}',
+    ].join(' · ');
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: t.block,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(2, 0, 2, 10),
+            child: Text(
+              'UP NEXT · ${when.toUpperCase()}',
+              style: PulpitType.eyebrow(t.onBlock),
+            ),
+          ),
+          Material(
+            color: t.tile,
+            borderRadius: BorderRadius.circular(8),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: onOpen,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      sermon.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: PulpitFonts.display(
+                        fontSize: 24,
+                        fontWeight: FontWeight.w300,
+                        height: 1.12,
+                        letterSpacing: -0.5,
+                        color: t.tileText,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      meta.toUpperCase(),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: PulpitType.eyebrow(t.tileSoft),
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            'Open to keep writing',
+                            style: PulpitFonts.inter(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: t.tileSoft,
+                            ),
+                          ),
+                        ),
+                        Semantics(
+                          button: true,
+                          label: 'Preach ${sermon.title}',
+                          excludeSemantics: true,
+                          child: Material(
+                            color: t.tileText,
+                            borderRadius: BorderRadius.circular(10),
+                            clipBehavior: Clip.antiAlias,
+                            child: InkWell(
+                              onTap: () {
+                                HapticFeedback.mediumImpact();
+                                onPreach();
+                              },
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 10,
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      PhosphorIconsFill.play,
+                                      size: 12,
+                                      color: t.tile,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      'Preach',
+                                      style: PulpitFonts.inter(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w700,
+                                        color: t.tile,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }

@@ -14,6 +14,7 @@ import '../../../shared/state/editor_font_provider.dart';
 import '../../../shared/state/sermon_provider.dart';
 import '../../../shared/state/theme_provider.dart';
 import '../../../shared/widgets/pulpit_ui.dart';
+import '../../../shared/widgets/theme_picker.dart';
 import '../../export/services/sermon_backup_service.dart';
 
 class SettingsScreen extends ConsumerStatefulWidget {
@@ -116,8 +117,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     colors,
                     icon: Icons.palette_rounded,
                     title: 'Theme',
-                    subtitle: _themeLabel(pulpitTheme),
-                    onTap: () => _showThemePicker(context, colors, pulpitTheme),
+                    subtitle: pulpitTheme.displayName,
+                    onTap: () => showPulpitThemePicker(context),
                   ),
                   Divider(height: 1, color: colors.border),
                   _row(
@@ -416,94 +417,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         indent: 48,
         color: colors.border.withValues(alpha: 0.6),
       );
-
-  String _themeLabel(PulpitTheme t) {
-    switch (t) {
-      case PulpitTheme.sacredLight:
-        return 'Sacred Light';
-      case PulpitTheme.sacredDark:
-        return 'Sacred Dark';
-      case PulpitTheme.graceLight:
-        return 'Grace Light';
-      case PulpitTheme.graceDark:
-        return 'Grace Dark';
-    }
-  }
-
-  void _showThemePicker(
-    BuildContext context,
-    PulpitColors colors,
-    PulpitTheme current,
-  ) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.transparent,
-      builder: (_) => PulpitBottomSheet(
-        title: 'Choose Theme',
-        child: Column(
-          children: PulpitTheme.values.map((t) {
-            final selected = t == current;
-            return InkWell(
-              onTap: () {
-                HapticFeedback.selectionClick();
-                ref.read(themeProvider.notifier).setTheme(t);
-                Navigator.pop(context);
-              },
-              borderRadius: BorderRadius.circular(12),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                margin: const EdgeInsets.only(bottom: 8),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 14,
-                ),
-                decoration: BoxDecoration(
-                  color: selected
-                      ? colors.accent.withValues(alpha: 0.1)
-                      : colors.card,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: selected ? colors.accent : colors.border,
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      t == PulpitTheme.sacredDark ||
-                              t == PulpitTheme.graceDark
-                          ? Icons.dark_mode_rounded
-                          : Icons.light_mode_rounded,
-                      size: 16,
-                      color: selected ? colors.accent : colors.textSecondary,
-                    ),
-                    const SizedBox(width: 12),
-                    Text(
-                      _themeLabel(t),
-                      style: PulpitFonts.inter(
-                        fontSize: 15,
-                        fontWeight: selected
-                            ? FontWeight.w600
-                            : FontWeight.w400,
-                        color: selected ? colors.accent : colors.textPrimary,
-                      ),
-                    ),
-                    if (selected) ...[
-                      const Spacer(),
-                      Icon(
-                        Icons.check_circle_rounded,
-                        size: 18,
-                        color: colors.accent,
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            );
-          }).toList(),
-        ),
-      ),
-    );
-  }
 
   void _showFontPicker(
     BuildContext context,
