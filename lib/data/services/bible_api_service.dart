@@ -161,7 +161,9 @@ class BibleApiService {
         '/bibles/$bibleId/search',
         queryParameters: {
           'query': trimmed,
-          'limit': limit,
+          // More than asked for, because the service's own order can leave
+          // the verse being quoted well down the list.
+          'limit': limit < 60 ? 60 : limit,
           'sort': 'relevance',
         },
       );
@@ -169,7 +171,7 @@ class BibleApiService {
       if (response.statusCode == 200) {
         final data = response.data['data'];
         final verses = (data?['verses'] as List?) ?? [];
-        return verses
+        final hits = verses
             .map(
               (v) => ScriptureSearchHit(
                 reference: (v['reference'] ?? '').toString(),
@@ -179,6 +181,7 @@ class BibleApiService {
             )
             .where((h) => h.reference.isNotEmpty && h.text.isNotEmpty)
             .toList();
+        return closestFirst(trimmed, hits).take(limit).toList();
       }
     } catch (e) {
       _logger.e('Scripture search error for "$trimmed": $e');
@@ -678,4 +681,45 @@ List<ScriptureVerse> parseMarkedVerses(String content) {
           text: m.group(2)!.trim(),
         ),
   ];
+}
+
+/// Puts the verse someone is quoting first: the one with the longest run of
+/// their words in the same order.
+List<ScriptureSearchHit> closestFirst(
+  String query,
+  List<ScriptureSearchHit> hits,
+) {
+  List<String> words(String s) => s
+      .toLowerCase()
+      .replaceAll(RegExp("['\u2019]"), '')
+      .split(RegExp(r'[^a-z0-9]+'))
+      .where((w) => w.isNotEmpty)
+      .toList();
+  final said = words(query);
+
+  int longestRun(String text) {
+    final verse = words(text);
+    var best = 0;
+    var above = List.filled(verse.length + 1, 0);
+    for (final w in said) {
+      final row = List.filled(verse.length + 1, 0);
+      for (var i = 0; i < verse.length; i++) {
+        if (verse[i] != w) continue;
+        row[i + 1] = above[i] + 1;
+        if (row[i + 1] > best) best = row[i + 1];
+      }
+      above = row;
+    }
+    return best;
+  }
+
+  final ranked = [
+    for (final (i, h) in hits.indexed) (hit: h, at: i, run: longestRun(h.text)),
+  ];
+  // Equal matches keep the order they came in.
+  ranked.sort((a, b) {
+    final byRun = b.run.compareTo(a.run);
+    return byRun != 0 ? byRun : a.at.compareTo(b.at);
+  });
+  return [for (final r in ranked) r.hit];
 }

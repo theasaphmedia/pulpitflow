@@ -10,14 +10,22 @@ import 'package:wakelock_plus/wakelock_plus.dart';
 
 import 'app.dart';
 import 'core/full_screen.dart';
+import 'features/projection/screen_window.dart';
 
 // Project ref in the URL must match the `ref` claim inside the anon JWT,
 // otherwise Supabase rejects every request.
 const _supabaseUrl = 'https://irhdanmpcmrowoqobufw.supabase.co';
 const _supabaseAnonKey = 'sb_publishable_ctZlqFUdLfvdMq9di2uveA_qspoKk6O';
 
-void main() async {
+void main(List<String> args) async {
   WidgetsFlutterBinding.ensureInitialized();
+
+  // The media desk opens a second copy of the app as the projector window.
+  // It needs none of the setup below.
+  if (args.contains('--screen')) {
+    GoogleFonts.config.allowRuntimeFetching = false;
+    return runScreenWindow(args);
+  }
 
   // GoogleFonts.xxx() calls fetch the font file over the network the first
   // time each weight is used per device, and only fall back to the system

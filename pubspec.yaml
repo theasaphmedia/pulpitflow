@@ -48,6 +48,9 @@ dependencies:
   phosphor_flutter: ^2.1.0
   video_player: ^2.11.1
   video_player_win: ^3.3.2
+  sherpa_onnx: ^2.0.4
+  record: ^6.2.1
+  crypto: ^3.0.8
 
 dev_dependencies:
   flutter_test:
@@ -62,6 +65,7 @@ flutter:
     - .env
     - assets/
     - assets/lexicon/
+    - assets/speech/
   fonts:
     - family: CormorantGaramond
       fonts:

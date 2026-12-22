@@ -58,6 +58,13 @@ android {
     }
 }
 
+// Listening for scriptures is only on Windows. Leaving its engine out keeps
+// the phone app about 30 MB smaller.
+android.packaging.jniLibs.excludes += setOf(
+    "**/libsherpa-onnx-*.so",
+    "**/libonnxruntime.so",
+)
+
 flutter {
     source = "../.."
 }

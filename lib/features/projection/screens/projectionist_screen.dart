@@ -11,10 +11,13 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/full_screen.dart';
 import '../../../shared/widgets/wide_layout.dart';
 import '../../../core/theme/app_theme.dart';
-import '../../../data/models/scripture_model.dart';
-import '../../../data/services/bible_api_service.dart';
 import '../../../data/services/preach_session_service.dart';
 import '../../../shared/state/theme_provider.dart';
+import '../../church/widgets/church_ui.dart';
+import '../media_desk.dart';
+import '../screen_window.dart';
+import '../widgets/media_desk_view.dart';
+import '../widgets/screen_view.dart';
 
 class ProjectionistScreen extends ConsumerStatefulWidget {
   const ProjectionistScreen({super.key, this.initialCode});
@@ -38,7 +41,9 @@ class _ProjectionistScreenState extends ConsumerState<ProjectionistScreen> {
   bool _connecting = false;
 
   RealtimeChannel? _channel;
-  PreachPayload? _payload;
+  late final MediaDesk _desk = MediaDesk()..addListener(_output);
+  late final ScreenWindow _window = ScreenWindow();
+  PreachPayload? get _payload => _desk.pastor;
   bool _connected = false;
   String _joinedCode = '';
   int _lastSeq = -1;
@@ -52,6 +57,18 @@ class _ProjectionistScreenState extends ConsumerState<ProjectionistScreen> {
   // user deliberately tapping Disconnect, so we only auto-retry the former.
   bool _manualDisconnect = false;
   Timer? _reconnectTimer;
+
+  /// Sends what should be showing to the projector window.
+  void _output() {
+    _window.send(_desk.frame.copyWith(theme: ref.read(themeProvider)));
+    if (mounted) setState(() {});
+  }
+
+  /// Wide windows open on the controls. A phone or tablet opens on the big
+  /// screen, one tap from the controls.
+  _Phase get _openPhase => MediaQuery.sizeOf(context).width >= kWideLayout
+      ? _Phase.desk
+      : _Phase.display;
 
   // ── Lifecycle ─────────────────────────────────────────────────────────────
 
@@ -73,6 +90,8 @@ class _ProjectionistScreenState extends ConsumerState<ProjectionistScreen> {
     _codeCtrl.dispose();
     _reconnectTimer?.cancel();
     _leaveChannel();
+    _window.dispose();
+    _desk.dispose();
     super.dispose();
   }
 
@@ -110,11 +129,11 @@ class _ProjectionistScreenState extends ConsumerState<ProjectionistScreen> {
       if (payload.seq != 0 && payload.seq <= _lastSeq) return;
       if (mounted) {
         setState(() {
-          _payload = payload;
           _lastSeq = payload.seq;
           _connected = true;
-          if (_phase != _Phase.display) _phase = _Phase.display;
+          if (_phase == _Phase.enterCode) _phase = _openPhase;
         });
+        _desk.followed(payload);
       }
     }, onStatusChange: _handleStatusChange);
 
@@ -123,9 +142,9 @@ class _ProjectionistScreenState extends ConsumerState<ProjectionistScreen> {
     // Give Supabase 4 seconds to receive first broadcast; if nothing arrives,
     // still switch to display mode (the preacher may not have scrolled yet).
     await Future.delayed(const Duration(seconds: 4));
-    if (mounted && _phase != _Phase.display) {
+    if (mounted && _phase == _Phase.enterCode) {
       setState(() {
-        _phase = _Phase.display;
+        _phase = _openPhase;
         _connecting = false;
       });
     } else if (mounted) {
@@ -148,13 +167,87 @@ class _ProjectionistScreenState extends ConsumerState<ProjectionistScreen> {
     }
     // closed / channelError / timedOut
     setState(() => _connected = false);
-    if (_manualDisconnect || _phase != _Phase.display) return;
+    if (_manualDisconnect || _phase == _Phase.enterCode) return;
     _reconnectTimer?.cancel();
     _reconnectTimer = Timer(const Duration(seconds: 2), () {
-      if (mounted && !_manualDisconnect && _phase == _Phase.display) {
+      if (mounted && !_manualDisconnect && _phase != _Phase.enterCode) {
         _join();
       }
     });
+  }
+
+  Future<void> _disconnect() async {
+    HapticFeedback.mediumImpact();
+    _manualDisconnect = true;
+    _reconnectTimer?.cancel();
+    await _leaveChannel();
+    if (!mounted) return;
+    setState(() {
+      _connected = false;
+      _joinedCode = '';
+      _codeCtrl.clear();
+      if (_phase == _Phase.display) _phase = _Phase.enterCode;
+    });
+    _desk.pastorLeft();
+  }
+
+  Future<void> _askDisconnect() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Disconnect from the pastor?'),
+        content: const Text(
+          'The screen stops following their sermon. Anything you put up '
+          'yourself stays.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Disconnect'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true) await _disconnect();
+  }
+
+  /// Connects from the desk, for services that open it before the sermon.
+  Future<void> _askCode() async {
+    final code = await showDialog<String>(
+      context: context,
+      builder: (_) => const _CodeDialog(),
+    );
+    if (code == null || !mounted) return;
+    _codeCtrl.text = code;
+    await _join();
+  }
+
+  Future<void> _leaveDesk() async {
+    if (_window.isOpen) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Leave the media desk?'),
+          content: const Text('The projector screen closes too.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('Stay'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Leave'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+    }
+    context.canPop() ? context.pop() : context.go('/');
   }
 
   // ── Build ─────────────────────────────────────────────────────────────────
@@ -163,6 +256,7 @@ class _ProjectionistScreenState extends ConsumerState<ProjectionistScreen> {
   Widget build(BuildContext context) {
     final pulpitTheme = ref.watch(themeProvider);
     final colors = PulpitColors.of(pulpitTheme);
+    ref.listen(themeProvider, (_, _) => _output());
 
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
 
@@ -170,9 +264,29 @@ class _ProjectionistScreenState extends ConsumerState<ProjectionistScreen> {
       backgroundColor: colors.background,
       body: AnimatedSwitcher(
         duration: const Duration(milliseconds: 400),
-        child: _phase == _Phase.enterCode
-            ? PageColumn(maxWidth: 520, child: _buildCodeEntry(colors))
-            : _buildDisplay(colors),
+        child: switch (_phase) {
+          _Phase.enterCode => PageColumn(
+            maxWidth: 520,
+            child: _buildCodeEntry(colors),
+          ),
+          _Phase.display => _buildDisplay(colors),
+          _Phase.desk => MediaDeskView(
+            key: const ValueKey('desk'),
+            desk: _desk,
+            window: _window,
+            colors: colors,
+            code: _joinedCode,
+            connected: _connected,
+            connecting: _connecting,
+            onConnect: _askCode,
+            onDisconnect: _askDisconnect,
+            onFill: () => setState(() {
+              _phase = _Phase.display;
+              _showBar = false;
+            }),
+            onBack: _leaveDesk,
+          ),
+        },
       ),
     );
   }
@@ -244,7 +358,7 @@ class _ProjectionistScreenState extends ConsumerState<ProjectionistScreen> {
               child: Text(
                 'On the preacher’s phone, open Preach and tap Project to Screen. '
                 'Type the six-letter code it shows.'
-                '${FullScreen.supported ? ' Press F11 to fill the screen and Esc to come back.' : ''}',
+                '${FullScreen.supported ? ' You get the controls here, and the projector gets its own clean screen.' : ''}',
                 style: PulpitType.label(colors),
               ),
             ),
@@ -345,6 +459,19 @@ class _ProjectionistScreenState extends ConsumerState<ProjectionistScreen> {
               ),
             ).animate().fadeIn(duration: 400.ms, delay: 250.ms),
 
+            const SizedBox(height: 10),
+            churchSecondaryButton(
+              colors,
+              'Open the Desk Without a Code',
+              () => setState(() => _phase = _Phase.desk),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'For songs and notices before the sermon. You can connect to the '
+              'pastor from there.',
+              textAlign: TextAlign.center,
+              style: PulpitType.caption(colors),
+            ),
             const SizedBox(height: 24),
           ],
         ),
@@ -367,7 +494,11 @@ class _ProjectionistScreenState extends ConsumerState<ProjectionistScreen> {
         child: Stack(
           children: [
             // Main content
-            _buildContent(colors),
+            ScreenView(frame: _desk.frame, colors: colors),
+
+            // Waiting overlay when no payload yet
+            if (_payload == null && _desk.following && !_desk.blank)
+              IgnorePointer(child: _buildWaiting(colors)),
 
             // Minimal top bar (session info + disconnect)
             AnimatedPositioned(
@@ -378,14 +509,11 @@ class _ProjectionistScreenState extends ConsumerState<ProjectionistScreen> {
               child: _buildTopBar(colors),
             ),
 
-            // Waiting overlay when no payload yet
-            if (_payload == null) _buildWaiting(colors),
-
             // Reconnecting banner — the channel dropped after we'd already
             // shown a payload, so _buildWaiting (above) won't fire. Without
             // this, a dropped socket looks identical to the preacher simply
             // not scrolling: stale content, no indication anything is wrong.
-            if (_payload != null && !_connected)
+            if (_joinedCode.isNotEmpty && _payload != null && !_connected)
               Positioned(
                 top: MediaQuery.of(context).padding.top + 12,
                 left: 0,
@@ -462,42 +590,51 @@ class _ProjectionistScreenState extends ConsumerState<ProjectionistScreen> {
           child: Row(
             children: [
               // Session code chip
-              Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 5,
-                ),
-                decoration: BoxDecoration(
-                  color: colors.accent.withValues(alpha: 0.15),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: colors.accent.withValues(alpha: 0.4),
-                    width: 1,
+              if (_joinedCode.isNotEmpty)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.accent.withValues(alpha: 0.15),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: colors.accent.withValues(alpha: 0.4),
+                      width: 1,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          color: _connected
+                              ? Colors.green
+                              : colors.textSecondary,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        _joinedCode,
+                        style: PulpitFonts.inter(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                          color: colors.accent,
+                          letterSpacing: 2,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 6,
-                      height: 6,
-                      decoration: BoxDecoration(
-                        color: _connected ? Colors.green : colors.textSecondary,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      _joinedCode,
-                      style: PulpitFonts.inter(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w800,
-                        color: colors.accent,
-                        letterSpacing: 2,
-                      ),
-                    ),
-                  ],
-                ),
+              const SizedBox(width: 10),
+              TextButton.icon(
+                onPressed: () => setState(() => _phase = _Phase.desk),
+                icon: const Icon(Icons.tune_rounded, size: 18),
+                label: const Text('Controls'),
               ),
               const Spacer(),
               // Block progress
@@ -511,41 +648,29 @@ class _ProjectionistScreenState extends ConsumerState<ProjectionistScreen> {
                 ),
               const SizedBox(width: 14),
               // Disconnect
-              GestureDetector(
-                onTap: () async {
-                  HapticFeedback.mediumImpact();
-                  _manualDisconnect = true;
-                  _reconnectTimer?.cancel();
-                  await _leaveChannel();
-                  if (mounted) {
-                    setState(() {
-                      _phase = _Phase.enterCode;
-                      _payload = null;
-                      _connected = false;
-                      _codeCtrl.clear();
-                    });
-                  }
-                },
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: colors.card,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: colors.border),
-                  ),
-                  child: Text(
-                    'Disconnect',
-                    style: PulpitFonts.inter(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: colors.textSecondary,
+              if (_joinedCode.isNotEmpty)
+                GestureDetector(
+                  onTap: _disconnect,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: colors.card,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: colors.border),
+                    ),
+                    child: Text(
+                      'Disconnect',
+                      style: PulpitFonts.inter(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: colors.textSecondary,
+                      ),
                     ),
                   ),
                 ),
-              ),
             ],
           ),
         ),
@@ -572,7 +697,9 @@ class _ProjectionistScreenState extends ConsumerState<ProjectionistScreen> {
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Connected to session $_joinedCode',
+                  _joinedCode.isEmpty
+                      ? 'Tap for controls'
+                      : 'Connected to session $_joinedCode',
                   style: PulpitFonts.inter(
                     fontSize: 13,
                     color: colors.textSecondary.withValues(alpha: 0.6),
@@ -589,275 +716,59 @@ class _ProjectionistScreenState extends ConsumerState<ProjectionistScreen> {
           color: colors.accent.withValues(alpha: 0.04),
         );
   }
+}
 
-  Widget _buildContent(PulpitColors colors) {
-    final p = _payload;
-    if (p == null) return const SizedBox.shrink();
+enum _Phase { enterCode, desk, display }
 
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        40,
-        MediaQuery.of(context).padding.top + 80,
-        40,
-        MediaQuery.of(context).padding.bottom + 40,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Sermon title + series (small, top)
-          if (p.sermonTitle.isNotEmpty) ...[
-            Row(
-              children: [
-                if (p.seriesName != null && p.seriesName!.isNotEmpty) ...[
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: colors.accent.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: colors.accent.withValues(alpha: 0.3),
-                      ),
-                    ),
-                    child: Text(
-                      p.seriesName!,
-                      style: PulpitFonts.inter(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: colors.accent,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                ],
-                Expanded(
-                  child: Text(
-                    p.sermonTitle,
-                    style: PulpitFonts.inter(
-                      fontSize: 12,
-                      color: colors.textSecondary,
-                      letterSpacing: 0.5,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 32),
-          ],
+class _CodeDialog extends StatefulWidget {
+  const _CodeDialog();
 
-          // Main content block. Wrapped in Expanded + a scroll view instead
-          // of relying on a trailing Spacer to fill the remaining space —
-          // a long text block at a large projection font size had no bound
-          // and no way to scroll, so it would blow past the screen height
-          // and throw a RenderFlex overflow (visible as the black/yellow
-          // "overflowed" stripes) live on the projection screen mid-sermon.
-          Expanded(
-            child: Center(
-              child: SingleChildScrollView(
-                physics: const AlwaysScrollableScrollPhysics(
-                  parent: BouncingScrollPhysics(),
-                ),
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 350),
-                  transitionBuilder: (child, animation) => FadeTransition(
-                    opacity: animation,
-                    child: SlideTransition(
-                      position: Tween<Offset>(
-                        begin: const Offset(0, 0.06),
-                        end: Offset.zero,
-                      ).animate(animation),
-                      child: child,
-                    ),
-                  ),
-                  child: p.isScripture
-                      ? _buildScriptureBlock(p, colors)
-                      : _buildTextBlock(p, colors),
-                ),
-              ),
-            ),
-          ),
+  @override
+  State<_CodeDialog> createState() => _CodeDialogState();
+}
 
-          // Block progress dots at bottom
-          const SizedBox(height: 24),
-          _buildProgressDots(p, colors),
-        ],
-      ),
-    );
+class _CodeDialogState extends State<_CodeDialog> {
+  final _code = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _code.dispose();
+    super.dispose();
   }
 
-  Widget _buildTextBlock(PreachPayload p, PulpitColors colors) {
-    return Container(
-      key: ValueKey('block_${p.blockIndex}'),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Accent rule
-          Container(
-            width: 48,
-            height: 3,
-            decoration: BoxDecoration(
-              color: colors.accent,
-              borderRadius: BorderRadius.circular(2),
-            ),
-          ),
-          const SizedBox(height: 20),
-          Text(
-            p.blockText,
-            style: PulpitFonts.display(
-              fontSize: p.fontSize,
-              fontWeight: FontWeight.w400,
-              color: colors.textPrimary,
-              height: 1.5,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildScriptureBlock(PreachPayload p, PulpitColors colors) {
-    return _ProjectedScripture(
-      key: ValueKey('block_${p.blockIndex}_${p.scriptureRef}'),
-      reference: p.scriptureRef ?? '',
-      translation: p.translation ?? 'KJV',
-      fontSize: p.fontSize,
-      colors: colors,
-    );
-  }
-
-  Widget _buildProgressDots(PreachPayload p, PulpitColors colors) {
-    final total = p.totalBlocks.clamp(1, 40);
-    final current = p.blockIndex.clamp(0, total - 1);
-    // Show at most 20 dots; collapse if longer
-    final showDots = total <= 20;
-
-    if (showDots) {
-      return Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: List.generate(total, (i) {
-          final isActive = i == current;
-          return AnimatedContainer(
-            duration: const Duration(milliseconds: 200),
-            margin: const EdgeInsets.symmetric(horizontal: 3),
-            width: isActive ? 18 : 6,
-            height: 6,
-            decoration: BoxDecoration(
-              color: isActive
-                  ? colors.accent
-                  : colors.border.withValues(alpha: 0.5),
-              borderRadius: BorderRadius.circular(3),
-            ),
-          );
-        }),
-      );
+  void _done() {
+    final code = _code.text.trim().toUpperCase();
+    if (code.length != 6) {
+      setState(() => _error = 'The code has 6 characters.');
+      return;
     }
-
-    // Progress bar for long sermons
-    return Column(
-      children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(3),
-          child: LinearProgressIndicator(
-            value: total > 1 ? current / (total - 1) : 1.0,
-            minHeight: 4,
-            backgroundColor: colors.border.withValues(alpha: 0.3),
-            valueColor: AlwaysStoppedAnimation<Color>(colors.accent),
-          ),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          'Block ${current + 1} of $total',
-          style: PulpitFonts.inter(fontSize: 11, color: colors.textSecondary),
-        ),
-      ],
-    );
+    Navigator.pop(context, code);
   }
-}
-
-enum _Phase { enterCode, display }
-
-/// A scripture block on the big screen: the reference, then the verses
-/// themselves, fetched here because the preacher sends only the reference.
-class _ProjectedScripture extends StatefulWidget {
-  const _ProjectedScripture({
-    super.key,
-    required this.reference,
-    required this.translation,
-    required this.fontSize,
-    required this.colors,
-  });
-
-  final String reference;
-  final String translation;
-  final double fontSize;
-  final PulpitColors colors;
 
   @override
-  State<_ProjectedScripture> createState() => _ProjectedScriptureState();
-}
-
-class _ProjectedScriptureState extends State<_ProjectedScripture> {
-  late final Future<ScripturePassage?> _passage = scriptureService
-      .getPassage(widget.reference, widget.translation)
-      .then<ScripturePassage?>((p) => p)
-      .catchError((_) => null);
-
-  @override
-  Widget build(BuildContext context) {
-    final c = widget.colors;
-    final size = widget.fontSize.clamp(20.0, 64.0);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          '${widget.reference.toUpperCase()} · ${widget.translation}',
-          style: PulpitType.eyebrow(c.accent).copyWith(fontSize: 14),
-        ),
-        const SizedBox(height: 18),
-        FutureBuilder<ScripturePassage?>(
-          future: _passage,
-          builder: (context, snap) {
-            final verses = snap.data?.verses ?? const <ScriptureVerse>[];
-            if (verses.isEmpty) {
-              // Still loading, or offline: the reference alone, large.
-              return Text(
-                widget.reference,
-                style: PulpitFonts.scripture(
-                  fontSize: size * 1.2,
-                  color: c.textPrimary,
-                ),
-              );
-            }
-            return Text.rich(
-              TextSpan(
-                children: [
-                  for (final v in verses) ...[
-                    if (verses.length > 1)
-                      TextSpan(
-                        text: '${v.verseNumber} ',
-                        style: PulpitFonts.inter(
-                          fontSize: size * 0.5,
-                          fontWeight: FontWeight.w700,
-                          color: c.accent,
-                        ),
-                      ),
-                    TextSpan(text: '${v.text.trim()} '),
-                  ],
-                ],
-              ),
-              style: PulpitFonts.scripture(
-                fontSize: size,
-                height: 1.5,
-                color: c.textPrimary,
-              ),
-            );
-          },
-        ),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Connect to the pastor'),
+    content: TextField(
+      controller: _code,
+      autofocus: true,
+      autocorrect: false,
+      maxLength: 6,
+      textCapitalization: TextCapitalization.characters,
+      decoration: InputDecoration(
+        labelText: 'Code on the pastor’s phone',
+        counterText: '',
+        errorText: _error,
+      ),
+      onChanged: (_) => setState(() => _error = null),
+      onSubmitted: (_) => _done(),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.pop(context),
+        child: const Text('Cancel'),
+      ),
+      TextButton(onPressed: _done, child: const Text('Connect')),
+    ],
+  );
 }

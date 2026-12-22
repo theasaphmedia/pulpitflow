@@ -7,6 +7,8 @@ class FullScreen {
   static const _channel = MethodChannel('pulpitflow/window');
   static bool _on = false;
 
+  static bool get on => _on;
+
   static bool get supported =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
 
@@ -21,11 +23,18 @@ class FullScreen {
       return true;
     }
     if (_on && e.logicalKey == LogicalKeyboardKey.escape) {
-      set(false);
+      // Later, so other listeners still see that Esc was meant for this.
+      Future.microtask(() => set(false));
       return true;
     }
     return false;
   }
+
+  /// Moves this window to the display the main window isn't on. False when
+  /// there's only one display.
+  static Future<bool> moveToProjector() async =>
+      supported &&
+      (await _channel.invokeMethod<bool>('moveToProjector') ?? false);
 
   static Future<void> set(bool on) async {
     if (!supported) return;

@@ -2,7 +2,9 @@
 #include <flutter/flutter_view_controller.h>
 #include <windows.h>
 
+#include <algorithm>
 #include <string>
+#include <vector>
 
 #include "app_links/app_links_plugin_c_api.h"
 #include "flutter_window.h"
@@ -11,6 +13,7 @@
 namespace {
 
 constexpr const wchar_t kWindowTitle[] = L"PulpitFlow";
+constexpr const wchar_t kScreenTitle[] = L"PulpitFlow Projector";
 
 // Google sign-in returns to com.tai.pulpitflow://login-callback. Windows
 // starts a second copy of the app with that link, so hand it to the window
@@ -54,10 +57,20 @@ void RegisterLinkScheme() {
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
-  if (SendLinkToOpenWindow()) {
-    return EXIT_SUCCESS;
+
+  std::vector<std::string> command_line_arguments =
+      GetCommandLineArguments();
+  // The media desk starts a second copy as the projector window. It has its
+  // own title so sign-in links never go to it.
+  const bool is_screen =
+      std::find(command_line_arguments.begin(), command_line_arguments.end(),
+                "--screen") != command_line_arguments.end();
+  if (!is_screen) {
+    if (SendLinkToOpenWindow()) {
+      return EXIT_SUCCESS;
+    }
+    RegisterLinkScheme();
   }
-  RegisterLinkScheme();
 
   // Attach to console when present (e.g., 'flutter run') or create a
   // new console when running with a debugger.
@@ -71,15 +84,12 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   flutter::DartProject project(L"data");
 
-  std::vector<std::string> command_line_arguments =
-      GetCommandLineArguments();
-
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
   FlutterWindow window(project);
   Win32Window::Point origin(10, 10);
   Win32Window::Size size(1280, 720);
-  if (!window.Create(kWindowTitle, origin, size)) {
+  if (!window.Create(is_screen ? kScreenTitle : kWindowTitle, origin, size)) {
     return EXIT_FAILURE;
   }
   window.SetQuitOnClose(true);

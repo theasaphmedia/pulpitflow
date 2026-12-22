@@ -42,6 +42,8 @@ bool FlutterWindow::OnCreate() {
         if (call.method_name() == "setFullScreen" && on) {
           SetFullScreen(*on);
           result->Success();
+        } else if (call.method_name() == "moveToProjector") {
+          result->Success(flutter::EncodableValue(MoveToProjector()));
         } else {
           result->NotImplemented();
         }
@@ -57,6 +59,36 @@ bool FlutterWindow::OnCreate() {
   flutter_controller_->ForceRedraw();
 
   return true;
+}
+
+bool FlutterWindow::MoveToProjector() {
+  struct Search {
+    HMONITOR desk;
+    RECT found;
+    bool ok;
+  };
+  HWND desk = ::FindWindow(L"FLUTTER_RUNNER_WIN32_WINDOW", L"PulpitFlow");
+  Search search = {
+      ::MonitorFromWindow(desk ? desk : GetHandle(), MONITOR_DEFAULTTOPRIMARY),
+      {},
+      false};
+  ::EnumDisplayMonitors(
+      nullptr, nullptr,
+      [](HMONITOR monitor, HDC, LPRECT rect, LPARAM data) -> BOOL {
+        auto s = reinterpret_cast<Search*>(data);
+        if (monitor == s->desk) {
+          return TRUE;
+        }
+        s->found = *rect;
+        s->ok = true;
+        return FALSE;
+      },
+      reinterpret_cast<LPARAM>(&search));
+  if (search.ok) {
+    ::SetWindowPos(GetHandle(), nullptr, search.found.left, search.found.top,
+                   0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+  }
+  return search.ok;
 }
 
 void FlutterWindow::SetFullScreen(bool on) {

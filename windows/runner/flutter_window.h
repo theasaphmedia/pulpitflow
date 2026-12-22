@@ -27,6 +27,9 @@ class FlutterWindow : public Win32Window {
   // Fills the monitor the window is on, or puts the window back.
   void SetFullScreen(bool on);
 
+  // Moves this window to a display the main window isn't on, if there is one.
+  bool MoveToProjector();
+
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       window_channel_;
   bool full_screen_ = false;
