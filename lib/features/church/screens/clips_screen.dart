@@ -12,15 +12,21 @@ import 'package:video_player/video_player.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../data/models/church_model.dart';
 import '../../../data/services/clip_service.dart';
+import '../../../data/services/safety_service.dart';
 import '../../../shared/state/church_provider.dart';
 import '../../../shared/state/profile_provider.dart';
+import '../../../shared/state/safety_provider.dart';
 import '../../../shared/state/theme_provider.dart';
+import '../widgets/safety_actions.dart';
 import '../widgets/church_ui.dart';
 
 /// Short videos from the user's church, one at a time, swiped upward.
 /// The lead pastor, preachers and media team can post.
 class ClipsScreen extends ConsumerStatefulWidget {
-  const ClipsScreen({super.key});
+  const ClipsScreen({super.key, this.startId});
+
+  /// Open on this clip, for leaders looking at a report.
+  final String? startId;
 
   @override
   ConsumerState<ClipsScreen> createState() => _ClipsScreenState();
@@ -31,6 +37,7 @@ class _ClipsScreenState extends ConsumerState<ClipsScreen> {
   int _index = 0;
   bool _muted = false;
   bool _turning = false;
+  late String? _startId = widget.startId;
 
   @override
   void dispose() {
@@ -68,7 +75,24 @@ class _ClipsScreenState extends ConsumerState<ClipsScreen> {
     return KeyEventResult.ignored;
   }
 
+  /// Jumps to the reported clip the first time the list arrives.
+  void _openStart(List<ChurchClip> list) {
+    if (_startId == null) return;
+    final i = list.indexWhere((x) => x.id == _startId);
+    _startId = null;
+    if (i <= 0) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _pages.hasClients) _pages.jumpToPage(i);
+    });
+  }
+
   void _back() => context.canPop() ? context.pop() : context.go('/');
+
+  void _toFirst() {
+    if (!mounted) return;
+    setState(() => _index = 0);
+    if (_pages.hasClients) _pages.jumpToPage(0);
+  }
 
   Future<void> _post(MyChurch mine) async {
     final posted = await showModalBottomSheet<bool>(
@@ -95,7 +119,18 @@ class _ClipsScreenState extends ConsumerState<ClipsScreen> {
         mine != null && (mine.role.leads || mine.role == ChurchRole.media);
     final clips = mine == null
         ? null
-        : ref.watch(clipsProvider(mine.church.id));
+        : ref.watch(clipsProvider(mine.church.id)).whenData((list) {
+            final blocked = ref.watch(blockedIdsProvider);
+            final shown = [
+              for (final clip in list)
+                // A leader still sees the clip they came to review.
+                if (!blocked.contains(clip.postedBy) ||
+                    clip.id == widget.startId)
+                  clip,
+            ];
+            _openStart(shown);
+            return shown;
+          });
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
@@ -191,9 +226,14 @@ class _ClipsScreenState extends ConsumerState<ClipsScreen> {
                                     canDelete:
                                         list[i].postedBy == clipService.uid ||
                                         mine.role.leads,
-                                    onDeleted: () => ref.invalidate(
-                                      clipsProvider(mine.church.id),
-                                    ),
+                                    mine: list[i].postedBy == clipService.uid,
+                                    onDeleted: () {
+                                      _toFirst();
+                                      ref.invalidate(
+                                        clipsProvider(mine.church.id),
+                                      );
+                                    },
+                                    onBlocked: _toFirst,
                                   ),
                                 ),
                               ),
@@ -340,7 +380,9 @@ class _ClipPage extends StatefulWidget {
     required this.warm,
     required this.muted,
     required this.canDelete,
+    required this.mine,
     required this.onDeleted,
+    required this.onBlocked,
   });
 
   final ChurchClip clip;
@@ -349,7 +391,9 @@ class _ClipPage extends StatefulWidget {
   final bool warm;
   final bool muted;
   final bool canDelete;
+  final bool mine;
   final VoidCallback onDeleted;
+  final VoidCallback onBlocked;
 
   @override
   State<_ClipPage> createState() => _ClipPageState();
@@ -448,6 +492,30 @@ class _ClipPageState extends State<_ClipPage> {
               ),
               onTap: () => Navigator.pop(ctx, 'share'),
             ),
+            if (!widget.mine) ...[
+              ListTile(
+                leading: const Icon(
+                  PhosphorIconsLight.flag,
+                  color: Colors.white,
+                ),
+                title: const Text(
+                  'Report Clip',
+                  style: TextStyle(color: Colors.white),
+                ),
+                onTap: () => Navigator.pop(ctx, 'report'),
+              ),
+              ListTile(
+                leading: const Icon(
+                  PhosphorIconsLight.prohibit,
+                  color: Colors.white,
+                ),
+                title: Text(
+                  'Block ${clip.name}',
+                  style: const TextStyle(color: Colors.white),
+                ),
+                onTap: () => Navigator.pop(ctx, 'block'),
+              ),
+            ],
             if (widget.canDelete)
               ListTile(
                 leading: const Icon(
@@ -474,6 +542,20 @@ class _ClipPageState extends State<_ClipPage> {
       await SharePlus.instance.share(
         ShareParams(sharePositionOrigin: shareOrigin(), text: text),
       );
+    } else if (choice == 'report') {
+      await reportPost(
+        context,
+        kind: ReportKind.clip,
+        contentId: clip.id,
+        churchId: clip.churchId,
+        authorName: clip.name,
+        excerpt: clip.caption,
+      );
+    } else if (choice == 'block') {
+      final onBlocked = widget.onBlocked;
+      if (await blockAuthor(context, userId: clip.postedBy, name: clip.name)) {
+        onBlocked();
+      }
     } else if (choice == 'delete') {
       final ok = await showDialog<bool>(
         context: context,

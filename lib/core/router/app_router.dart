@@ -24,7 +24,10 @@ import '../../features/editor/screens/sermon_editor_screen.dart';
 import '../../features/preaching/screens/preaching_screen.dart';
 import '../../features/profile/screens/profile_screen.dart';
 import '../../features/projection/screens/projectionist_screen.dart';
+import '../../features/settings/screens/blocked_people_screen.dart';
+import '../../features/settings/screens/delete_account_screen.dart';
 import '../../features/settings/screens/settings_screen.dart';
+import '../../features/church/screens/reports_screen.dart';
 import '../../features/splash/splash_screen.dart';
 import '../../features/word_study/screens/word_study_screen.dart';
 import '../../shared/state/onboarding_provider.dart';
@@ -238,6 +241,30 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(
+        path: '/settings/blocked',
+        pageBuilder: (context, state) => slideRightPage(
+          context: context,
+          state: state,
+          child: const BlockedPeopleScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/settings/delete-account',
+        pageBuilder: (context, state) => slideRightPage(
+          context: context,
+          state: state,
+          child: const DeleteAccountScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/church/reports',
+        pageBuilder: (context, state) => slideRightPage(
+          context: context,
+          state: state,
+          child: const ReportsScreen(),
+        ),
+      ),
+      GoRoute(
         path: '/projection',
         pageBuilder: (context, state) => slideUpPage(
           context: context,
@@ -289,12 +316,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         pageBuilder: (context, state) => slideUpPage(
           context: context,
           state: state,
-          child: const DesktopFrame(
+          child: DesktopFrame(
             path: '/church/clips',
             child: PageColumn(
               maxWidth: 480,
               background: Colors.black,
-              child: ClipsScreen(),
+              child: ClipsScreen(startId: state.uri.queryParameters['clip']),
             ),
           ),
         ),

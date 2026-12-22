@@ -319,6 +319,32 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       ),
                       const SizedBox(height: 20),
 
+                      // ── Account ──────────────────────────────────────────────────
+                      const PulpitSectionHeader(title: 'Privacy & Account'),
+                      _settingsCard(
+                        colors,
+                        children: [
+                          _row(
+                            colors,
+                            icon: Icons.block_rounded,
+                            title: 'Blocked People',
+                            subtitle: 'See and unblock people you’ve hidden',
+                            onTap: () => context.push('/settings/blocked'),
+                          ),
+                          _divider(colors),
+                          _row(
+                            colors,
+                            icon: Icons.delete_forever_rounded,
+                            title: 'Delete Account',
+                            subtitle: 'Remove your account and all its data',
+                            last: true,
+                            onTap: () =>
+                                context.push('/settings/delete-account'),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 20),
+
                       // ── About ────────────────────────────────────────────────────
                       const PulpitSectionHeader(title: 'About'),
                       _settingsCard(

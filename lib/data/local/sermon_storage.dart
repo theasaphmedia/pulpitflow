@@ -138,6 +138,9 @@ class SermonStorage {
     await box.delete(id);
   }
 
+  /// Remove every sermon from this device (account deletion).
+  Future<void> eraseAll() async => (await _openBox()).clear();
+
   // Default demo sermons
   List<Sermon> _defaultSermons() {
     return [

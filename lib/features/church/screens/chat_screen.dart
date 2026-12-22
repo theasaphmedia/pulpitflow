@@ -8,9 +8,12 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../data/models/church_model.dart';
 import '../../../data/services/community_service.dart';
+import '../../../data/services/safety_service.dart';
 import '../../../shared/state/church_provider.dart';
 import '../../../shared/state/profile_provider.dart';
+import '../../../shared/state/safety_provider.dart';
 import '../../../shared/state/theme_provider.dart';
+import '../widgets/safety_actions.dart';
 
 /// One group's conversation.
 class ChatScreen extends ConsumerStatefulWidget {
@@ -105,7 +108,15 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
               const <ChurchMember>[])
         m.userId: m.role,
     };
-    final messages = ref.watch(groupMessagesProvider(group.id));
+    final blocked = ref.watch(blockedIdsProvider);
+    final messages = ref
+        .watch(groupMessagesProvider(group.id))
+        .whenData(
+          (list) => [
+            for (final m in list)
+              if (!blocked.contains(m.userId)) m,
+          ],
+        );
 
     return Scaffold(
       backgroundColor: c.background,
@@ -462,6 +473,7 @@ class _Bubble extends StatelessWidget {
               Semantics(
                 label: '${mine ? 'You' : m.name}, $time: ${m.body}',
                 excludeSemantics: true,
+                onLongPress: () => _actions(context),
                 child: Material(
                   color: bg,
                   shape: RoundedRectangleBorder(
@@ -471,6 +483,7 @@ class _Bubble extends StatelessWidget {
                   child: InkWell(
                     borderRadius: BorderRadius.circular(16),
                     onLongPress: () => _actions(context),
+                    onSecondaryTap: () => _actions(context),
                     child: Padding(
                       padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
                       child: Column(
@@ -524,6 +537,21 @@ class _Bubble extends StatelessWidget {
               title: const Text('Copy Message'),
               onTap: () => Navigator.pop(ctx, 'copy'),
             ),
+            if (!mine) ...[
+              ListTile(
+                leading: Icon(PhosphorIconsLight.flag, color: c.textPrimary),
+                title: const Text('Report Message'),
+                onTap: () => Navigator.pop(ctx, 'report'),
+              ),
+              ListTile(
+                leading: Icon(
+                  PhosphorIconsLight.prohibit,
+                  color: c.textPrimary,
+                ),
+                title: Text('Block ${message.name}'),
+                onTap: () => Navigator.pop(ctx, 'block'),
+              ),
+            ],
             if (canDelete)
               ListTile(
                 leading: Icon(PhosphorIconsLight.trash, color: c.error),
@@ -545,6 +573,17 @@ class _Bubble extends StatelessWidget {
           context,
         ).showSnackBar(const SnackBar(content: Text('Message copied')));
       }
+    } else if (choice == 'report') {
+      await reportPost(
+        context,
+        kind: ReportKind.message,
+        contentId: message.id,
+        churchId: message.churchId,
+        authorName: message.name,
+        excerpt: message.body,
+      );
+    } else if (choice == 'block') {
+      await blockAuthor(context, userId: message.userId, name: message.name);
     } else if (choice == 'delete') {
       final ok = await showDialog<bool>(
         context: context,

@@ -91,6 +91,19 @@ class ClipService {
     return [for (final r in rows) ChurchClip.fromSupabase(r)];
   }
 
+  /// One clip, or null once it's gone.
+  Future<ChurchClip?> byId(String churchId, String id) async {
+    if (kPulpitPreview) {
+      return _preview.list(churchId).where((c) => c.id == id).firstOrNull;
+    }
+    final row = await _client
+        .from('church_clips')
+        .select()
+        .eq('id', id)
+        .maybeSingle();
+    return row == null ? null : ChurchClip.fromSupabase(row);
+  }
+
   /// A playable link to [clip]. Signed for an hour and reused for 50 min.
   Future<String> url(ChurchClip clip) async {
     if (kPulpitPreview) return clip.videoPath;

@@ -88,6 +88,8 @@ class _DesktopMenu extends StatelessWidget {
       ? path.startsWith(to) &&
             !path.startsWith('/church/community') &&
             !path.startsWith('/church/clips')
+      : to == '/settings'
+      ? path.startsWith(to)
       : path == to;
 
   @override

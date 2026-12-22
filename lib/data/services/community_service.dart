@@ -145,6 +145,12 @@ class CommunityService {
     await _client.from('church_messages').delete().eq('id', m.id);
   }
 
+  /// For leaders settling a report, who have the id and not the message.
+  Future<void> deleteById(String id) async {
+    if (kPulpitPreview) return _preview.deleteById(id);
+    await _client.from('church_messages').delete().eq('id', id);
+  }
+
   final _preview = _PreviewCommunity();
 }
 
@@ -300,6 +306,13 @@ class _PreviewCommunity {
       ),
     );
     _emit(g.id);
+  }
+
+  void deleteById(String id) {
+    for (final list in _messages.values) {
+      final m = list.where((x) => x.id == id).firstOrNull;
+      if (m != null) return delete(m);
+    }
   }
 
   void delete(ChurchMessage m) {

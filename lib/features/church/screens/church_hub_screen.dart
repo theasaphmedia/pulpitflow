@@ -12,6 +12,7 @@ import '../../../data/services/church_service.dart';
 import '../../../data/services/live_service.dart';
 import '../../../shared/state/church_provider.dart';
 import '../../../shared/state/profile_provider.dart';
+import '../../../shared/state/safety_provider.dart';
 import '../../../shared/state/theme_provider.dart';
 import '../../../shared/widgets/brand.dart';
 import '../widgets/live_now_card.dart';
@@ -230,7 +231,10 @@ class _Hub extends ConsumerWidget {
 
     return RefreshIndicator(
       color: colors.accent,
-      onRefresh: () => ref.read(myChurchProvider.notifier).refresh(),
+      onRefresh: () {
+        ref.invalidate(reportsProvider);
+        return ref.read(myChurchProvider.notifier).refresh();
+      },
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.only(bottom: 48),
@@ -379,6 +383,25 @@ class _Hub extends ConsumerWidget {
               onTap: () => context.push('/church/clips'),
             ),
           ),
+          if (mine.role.leads)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+              child: _HubTile(
+                colors: colors,
+                icon: PhosphorIconsLight.flag,
+                title: 'Reports',
+                body: switch (ref
+                    .watch(reportsProvider(church.id))
+                    .value
+                    ?.length) {
+                  null => 'Posts your members report',
+                  0 => 'Nothing to review',
+                  1 => '1 post to review',
+                  final n => '$n posts to review',
+                },
+                onTap: () => context.push('/church/reports'),
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
             child: _InviteBlock(church: church, tones: t),
