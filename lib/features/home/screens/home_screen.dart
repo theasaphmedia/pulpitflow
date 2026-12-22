@@ -1193,12 +1193,12 @@ class _QuickActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // Members don't write sermons: their church, its community and giving
-    // take the places of Sermons, Word Study (still a tab) and Ideas.
+    // Members don't write sermons: their church's clips, community and
+    // giving take those places. The church itself is the card above.
     final items = member
         ? const [
             (PhosphorIconsLight.bookOpenText, 'Bible', '/bible'),
-            (PhosphorIconsLight.church, 'Church', '/church'),
+            (PhosphorIconsLight.filmStrip, 'Clips', '/church/clips'),
             (PhosphorIconsLight.chatsCircle, 'Community', '/church/community'),
             (PhosphorIconsLight.handHeart, 'Give', '/church/give'),
           ]

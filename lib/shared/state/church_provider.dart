@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../data/models/church_model.dart';
 import '../../data/models/giving_model.dart';
 import '../../data/services/church_service.dart';
+import '../../data/services/clip_service.dart';
 import '../../data/services/community_service.dart';
 import '../../data/services/giving_service.dart';
 import '../../data/services/live_service.dart';
@@ -63,3 +64,8 @@ final groupMessagesProvider =
     StreamProvider.family<List<ChurchMessage>, String>(
       (ref, groupId) => communityService.messages(groupId),
     );
+
+/// A church's short videos, newest first.
+final clipsProvider = FutureProvider.family<List<ChurchClip>, String>(
+  (ref, churchId) => clipService.list(churchId),
+);

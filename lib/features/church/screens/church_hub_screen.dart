@@ -367,6 +367,18 @@ class _Hub extends ConsumerWidget {
             ),
           ),
           Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+            child: _HubTile(
+              colors: colors,
+              icon: PhosphorIconsLight.filmStrip,
+              title: 'Clips',
+              body: mine.role.leads || mine.role == ChurchRole.media
+                  ? 'Post sermon moments and notices'
+                  : 'Sermon moments and notices',
+              onTap: () => context.push('/church/clips'),
+            ),
+          ),
+          Padding(
             padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
             child: _InviteBlock(church: church, tones: t),
           ),

@@ -10,6 +10,7 @@ import '../../features/bible/screens/bible_reader_screen.dart';
 import '../../features/church/screens/church_hub_screen.dart';
 import '../../features/church/screens/chat_screen.dart';
 import '../../features/church/screens/church_setup_screen.dart';
+import '../../features/church/screens/clips_screen.dart';
 import '../../features/church/screens/community_screen.dart';
 import '../../features/church/screens/find_church_screen.dart';
 import '../../features/church/screens/give_screen.dart';
@@ -276,6 +277,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           context: context,
           state: state,
           child: const GiveScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/church/clips',
+        pageBuilder: (context, state) => slideUpPage(
+          context: context,
+          state: state,
+          child: const ClipsScreen(),
         ),
       ),
       GoRoute(
