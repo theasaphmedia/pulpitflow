@@ -7,6 +7,10 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../features/auth/screens/auth_screen.dart';
 import '../../features/bible/screens/bible_reader_screen.dart';
+import '../../features/church/screens/church_hub_screen.dart';
+import '../../features/church/screens/church_setup_screen.dart';
+import '../../features/church/screens/find_church_screen.dart';
+import '../../features/church/screens/listen_screen.dart';
 import '../../features/home/screens/home_screen.dart';
 import '../../features/ideas/screens/idea_bank_screen.dart';
 import '../../features/library/screens/concordance_screen.dart';
@@ -22,7 +26,10 @@ import '../../features/splash/splash_screen.dart';
 import '../../features/word_study/screens/word_study_screen.dart';
 import '../../shared/state/onboarding_provider.dart';
 import '../../shared/widgets/app_shell.dart';
+import '../preview.dart';
 import 'transitions.dart';
+
+export '../preview.dart' show kPulpitPreview;
 
 class _GoRouterRefreshStream extends ChangeNotifier {
   _GoRouterRefreshStream(Stream<dynamic> stream) {
@@ -38,9 +45,6 @@ class _GoRouterRefreshStream extends ChangeNotifier {
     super.dispose();
   }
 }
-
-/// True only in design preview builds; see the redirect below.
-const bool kPulpitPreview = bool.fromEnvironment('PULPIT_PREVIEW');
 
 final appRouterProvider = Provider<GoRouter>((ref) {
   final supabase = Supabase.instance.client;
@@ -194,8 +198,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         path: '/sermons/:id/edit',
         pageBuilder: (context, state) {
           final id = state.pathParameters['id']!;
-          final highlightBlock =
-              state.uri.queryParameters['highlightBlock'];
+          final highlightBlock = state.uri.queryParameters['highlightBlock'];
           return slideRightPage(
             context: context,
             state: state,
@@ -237,6 +240,47 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             initialCode: state.uri.queryParameters['code'],
           ),
         ),
+      ),
+      GoRoute(
+        path: '/church',
+        pageBuilder: (context, state) => slideRightPage(
+          context: context,
+          state: state,
+          child: const ChurchHubScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/church/find',
+        pageBuilder: (context, state) => slideRightPage(
+          context: context,
+          state: state,
+          child: const FindChurchScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/church/setup',
+        pageBuilder: (context, state) => slideRightPage(
+          context: context,
+          state: state,
+          child: ChurchSetupScreen(
+            editing: state.uri.queryParameters['edit'] == '1',
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '/listen',
+        pageBuilder: (context, state) {
+          final q = state.uri.queryParameters;
+          return slideUpPage(
+            context: context,
+            state: state,
+            child: ListenScreen(
+              code: (q['code'] ?? '').toUpperCase(),
+              sermonTitle: q['title'],
+              churchName: q['church'],
+            ),
+          );
+        },
       ),
       GoRoute(
         path: '/concordance',

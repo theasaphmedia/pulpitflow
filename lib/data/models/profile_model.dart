@@ -8,6 +8,10 @@ class UserProfile {
   final String? country;
   final String defaultTranslation;
   final String? bio;
+
+  /// 'preacher' or 'member'. Null on rows saved before account types
+  /// existed; those are preachers.
+  final String? accountType;
   final DateTime createdAt;
   final DateTime updatedAt;
 
@@ -21,6 +25,7 @@ class UserProfile {
     this.country,
     this.defaultTranslation = 'KJV',
     this.bio,
+    this.accountType,
     required this.createdAt,
     required this.updatedAt,
   });
@@ -36,6 +41,7 @@ class UserProfile {
       country: row['country'] as String?,
       defaultTranslation: row['default_translation'] as String? ?? 'KJV',
       bio: row['bio'] as String?,
+      accountType: row['account_type'] as String?,
       createdAt: DateTime.parse(row['created_at'] as String),
       updatedAt: DateTime.parse(row['updated_at'] as String),
     );
@@ -51,6 +57,9 @@ class UserProfile {
     'country': country,
     'default_translation': defaultTranslation,
     'bio': bio,
+    // Only sent once set, so saves keep working on a database that
+    // hasn't had the churches migration yet.
+    if (accountType != null) 'account_type': accountType,
     'updated_at': DateTime.now().toIso8601String(),
   };
 
@@ -63,6 +72,7 @@ class UserProfile {
     String? country,
     String? defaultTranslation,
     String? bio,
+    String? accountType,
   }) {
     return UserProfile(
       id: id,
@@ -74,6 +84,7 @@ class UserProfile {
       country: country ?? this.country,
       defaultTranslation: defaultTranslation ?? this.defaultTranslation,
       bio: bio ?? this.bio,
+      accountType: accountType ?? this.accountType,
       createdAt: createdAt,
       updatedAt: DateTime.now(),
     );
@@ -96,6 +107,8 @@ class UserProfile {
         )
         .join(' ');
   }
+
+  bool get isMember => accountType == 'member';
 
   /// Avatar initial.
   String get initial => displayName[0].toUpperCase();
@@ -126,6 +139,8 @@ const List<String> kMinistryTitles = [
   'Sound Engineer',
   'Church Administrator',
   'Media Director',
+  // Congregation
+  'Member',
   'Other',
 ];
 

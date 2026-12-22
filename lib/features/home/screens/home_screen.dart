@@ -8,15 +8,19 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../data/models/church_model.dart';
 import '../../../data/models/scripture_model.dart';
 import '../../../data/models/sermon_model.dart';
 import '../../../data/services/bible_api_service.dart';
+import '../../../data/services/live_service.dart';
+import '../../../shared/state/church_provider.dart';
 import '../../../shared/state/profile_provider.dart';
 import '../../../shared/state/sermon_provider.dart';
 import '../../../shared/state/days_with_god_provider.dart';
 import '../../../shared/state/rhythm_provider.dart';
 import '../../../shared/state/theme_provider.dart';
 import '../../../shared/widgets/brand.dart';
+import '../../church/widgets/live_now_card.dart';
 
 /// The pastor's Studio: the app's landing screen.
 ///
@@ -114,7 +118,15 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
     final sermonsAsync = ref.watch(sermonProvider);
     final sermons = sermonsAsync.value ?? const <Sermon>[];
     final sermonsLoading = sermonsAsync.value == null && sermonsAsync.isLoading;
-    final name = ref.watch(profileProvider).value?.displayName ?? 'Minister';
+    final profile = ref.watch(profileProvider).value;
+    final name = profile?.displayName ?? 'Minister';
+    final member = profile?.isMember ?? false;
+    final church = ref.watch(myChurchProvider);
+    final live = ref.watch(churchLiveProvider).value;
+    final showLive =
+        live != null &&
+        church.value != null &&
+        live.startedBy != liveService.uid;
     final locale = Localizations.localeOf(context).toString();
 
     final featured = _featured(sermons);
@@ -140,6 +152,14 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               days: days,
               palette: theme.palette,
             ),
+            if (showLive) ...[
+              const SizedBox(height: 20),
+              LiveNowCard(
+                colors: colors,
+                live: live,
+                churchName: church.value!.church.name,
+              ).animate().fadeIn(duration: 400.ms),
+            ],
             const SizedBox(height: 20),
             _WeekStrip(colors: colors, days: days, locale: locale),
             const SizedBox(height: 16),
@@ -155,21 +175,34 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
               loading: _votdLoading,
               passage: _votd,
             ).animate().fadeIn(duration: 400.ms),
-            const SizedBox(height: 16),
-            _HeroCard(
-                  colors: colors,
-                  sermon: featured,
-                  loading: sermonsLoading,
-                  locale: locale,
-                )
-                .animate()
-                .fadeIn(duration: 400.ms)
-                .slideY(begin: 0.04, end: 0, curve: PulpitMotion.curve),
+            // Hidden until the church tables exist on the server.
+            if (!church.hasError) ...[
+              const SizedBox(height: 16),
+              _ChurchCard(
+                colors: colors,
+                mine: church.value,
+                loading: church.isLoading,
+                member: member,
+              ).animate().fadeIn(duration: 400.ms),
+            ],
+            if (!member) ...[
+              const SizedBox(height: 16),
+              _HeroCard(
+                    colors: colors,
+                    sermon: featured,
+                    loading: sermonsLoading,
+                    locale: locale,
+                  )
+                  .animate()
+                  .fadeIn(duration: 400.ms)
+                  .slideY(begin: 0.04, end: 0, curve: PulpitMotion.curve),
+            ],
             const SizedBox(height: 20),
             _QuickActions(
               colors: colors,
+              member: member,
             ).animate().fadeIn(duration: 400.ms, delay: 80.ms),
-            if (recent.isNotEmpty) ...[
+            if (!member && recent.isNotEmpty) ...[
               const SizedBox(height: 28),
               _RecentSermons(
                 colors: colors,
@@ -1043,21 +1076,138 @@ class _StatusPill extends StatelessWidget {
   }
 }
 
-// ── Quick actions (also Home's navigation) ──────────────────────────────────
+// ── Your church ─────────────────────────────────────────────────────────────
 
-class _QuickActions extends StatelessWidget {
-  const _QuickActions({required this.colors});
+class _ChurchCard extends StatelessWidget {
+  const _ChurchCard({
+    required this.colors,
+    required this.mine,
+    required this.loading,
+    required this.member,
+  });
 
   final PulpitColors colors;
+  final MyChurch? mine;
+  final bool loading;
+  final bool member;
 
   @override
   Widget build(BuildContext context) {
-    const items = [
-      (PhosphorIconsLight.notebook, 'Sermons', '/sermons'),
-      (PhosphorIconsLight.bookOpenText, 'Bible', '/bible'),
-      (PhosphorIconsLight.translate, 'Word Study', '/word-study'),
-      (PhosphorIconsLight.lightbulb, 'Ideas', '/idea-bank'),
-    ];
+    final c = colors;
+    final church = mine?.church;
+    final String eyebrow;
+    final String title;
+    final String body;
+    if (church != null) {
+      eyebrow = 'YOUR CHURCH';
+      title = church.name;
+      final n = church.memberCount;
+      body = [
+        if (church.place.isNotEmpty) church.place,
+        if (n != null) n == 1 ? '1 member' : '$n members',
+      ].join(' · ');
+    } else if (loading) {
+      eyebrow = 'YOUR CHURCH';
+      title = 'Finding your church…';
+      body = '';
+    } else if (member) {
+      eyebrow = 'YOUR CHURCH';
+      title = 'Find your church';
+      body = 'Join it to follow its sermons and its people.';
+    } else {
+      eyebrow = 'NEW · YOUR CHURCH';
+      title = 'Bring your church with you';
+      body = 'Set it up and share a code so members can join.';
+    }
+    return Material(
+      color: c.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: c.border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: loading && church == null
+            ? null
+            : () {
+                HapticFeedback.selectionClick();
+                context.push('/church');
+              },
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 12, 14),
+          child: Row(
+            children: [
+              Icon(PhosphorIconsLight.church, size: 26, color: c.accent),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(eyebrow, style: PulpitType.eyebrow(c.textSecondary)),
+                    const SizedBox(height: 4),
+                    Text(
+                      title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: PulpitFonts.display(
+                        fontSize: 17,
+                        fontWeight: FontWeight.w700,
+                        color: c.textPrimary,
+                      ),
+                    ),
+                    if (body.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        body,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: PulpitType.caption(c),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              Icon(
+                PhosphorIconsLight.caretRight,
+                size: 16,
+                color: c.textSecondary,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ── Quick actions (also Home's navigation) ──────────────────────────────────
+
+class _QuickActions extends StatelessWidget {
+  const _QuickActions({required this.colors, this.member = false});
+
+  final PulpitColors colors;
+  final bool member;
+
+  // Tabs switch with go; pages that sit on top of Home are pushed.
+  static const _tabs = {'/sermons', '/bible', '/word-study', '/idea-bank'};
+
+  @override
+  Widget build(BuildContext context) {
+    // Members don't write sermons: their church and saved verses take the
+    // places of Sermons and Ideas.
+    final items = member
+        ? const [
+            (PhosphorIconsLight.bookOpenText, 'Bible', '/bible'),
+            (PhosphorIconsLight.church, 'Church', '/church'),
+            (PhosphorIconsLight.translate, 'Word Study', '/word-study'),
+            (PhosphorIconsLight.sunHorizon, 'Verses', '/votd-history'),
+          ]
+        : const [
+            (PhosphorIconsLight.notebook, 'Sermons', '/sermons'),
+            (PhosphorIconsLight.bookOpenText, 'Bible', '/bible'),
+            (PhosphorIconsLight.translate, 'Word Study', '/word-study'),
+            (PhosphorIconsLight.lightbulb, 'Ideas', '/idea-bank'),
+          ];
     return Row(
       children: [
         for (final (icon, label, path) in items)
@@ -1070,7 +1220,11 @@ class _QuickActions extends StatelessWidget {
                 borderRadius: BorderRadius.circular(18),
                 onTap: () {
                   HapticFeedback.selectionClick();
-                  context.go(path);
+                  if (_tabs.contains(path)) {
+                    context.go(path);
+                  } else {
+                    context.push(path);
+                  }
                 },
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 6),

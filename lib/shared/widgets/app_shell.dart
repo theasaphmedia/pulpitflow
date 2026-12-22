@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../../core/theme/app_theme.dart';
+import '../state/profile_provider.dart';
 import '../state/theme_provider.dart';
 
 /// Root scaffold for the 6 main destinations of the app, wired in as a
@@ -74,6 +75,8 @@ class _AppShellState extends ConsumerState<AppShell> {
     // of them, the tabs below now appear so user can navigate easily."
     final isHome = widget.navigationShell.currentIndex == 0;
     final showNav = !isHome && _navVisible;
+    // Members don't write sermons, so their bar has no Sermons tab.
+    final member = ref.watch(profileProvider).value?.isMember ?? false;
 
     return Scaffold(
       body: NotificationListener<ScrollNotification>(
@@ -132,14 +135,16 @@ class _AppShellState extends ConsumerState<AppShell> {
                         'You',
                       ),
                     ])
-                      _NavItem(
-                        icon: icon,
-                        activeIcon: activeIcon,
-                        label: label,
-                        selected: widget.navigationShell.currentIndex == index,
-                        colors: colors,
-                        onTap: () => _onTap(index),
-                      ),
+                      if (!(member && index == 1))
+                        _NavItem(
+                          icon: icon,
+                          activeIcon: activeIcon,
+                          label: label,
+                          selected:
+                              widget.navigationShell.currentIndex == index,
+                          colors: colors,
+                          onTap: () => _onTap(index),
+                        ),
                   ],
                 ),
               ),

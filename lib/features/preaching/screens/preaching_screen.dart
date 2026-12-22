@@ -14,14 +14,18 @@ import '../../../core/constants/app_links.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../data/models/sermon_model.dart';
 import '../../../data/models/scripture_model.dart';
+import '../../../data/models/church_model.dart';
+import '../../../data/services/live_service.dart';
 import '../../../data/services/preach_session_service.dart';
 import '../../../data/services/scripture_service.dart';
+import '../../../shared/state/church_provider.dart';
 import '../../../shared/state/editor_font_provider.dart';
 import '../../../shared/state/sermon_provider.dart';
 import '../../../shared/state/theme_provider.dart';
 import '../../../shared/widgets/brand.dart';
 import '../../bible/screens/bible_reader_screen.dart';
 import '../../bible/widgets/scripture_overlay.dart';
+import '../../church/widgets/live_now_card.dart';
 
 class PreachingScreen extends ConsumerStatefulWidget {
   final String sermonId;
@@ -69,6 +73,13 @@ class _PreachingScreenState extends ConsumerState<PreachingScreen> {
   // ── Projection ───────────────────────────────────────────────────────────────
   bool _projectionEnabled = false;
   String _sessionCode = '';
+
+  // Listening mode: the same broadcast, announced to the preacher's church
+  // so members can follow on their phones.
+  bool _liveToChurch = false;
+  String? _liveChurchId;
+
+  bool get _sharing => _projectionEnabled || _liveToChurch;
 
   // Throttles the network broadcast itself (the on-screen block counter
   // above still updates every frame). A fast scroll fling can fire the
@@ -135,6 +146,10 @@ class _PreachingScreenState extends ConsumerState<PreachingScreen> {
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge);
     // Stop any active projection session when leaving the screen
     preachSessionService.stopSession();
+    final liveChurch = _liveChurchId;
+    if (_liveToChurch && liveChurch != null) {
+      liveService.end(liveChurch).catchError((_) {});
+    }
     super.dispose();
   }
 
@@ -278,7 +293,7 @@ class _PreachingScreenState extends ConsumerState<PreachingScreen> {
 
   /// Derives the "current" visible block from scroll position and broadcasts it.
   void _broadcastCurrentState() {
-    if (!_projectionEnabled || !preachSessionService.isActive) return;
+    if (!_sharing || !preachSessionService.isActive) return;
 
     final sermons = ref.read(sermonProvider).value;
     if (sermons == null) return;
@@ -962,9 +977,139 @@ class _PreachingScreenState extends ConsumerState<PreachingScreen> {
     );
   }
 
+  /// Lets a lead pastor or preacher open the message to their church's
+  /// phones. Hidden for anyone without a church they lead.
+  Widget _liveToChurchCard(
+    Sermon sermon,
+    PulpitColors colors,
+    StateSetter setSheet,
+  ) {
+    final MyChurch? mine = ref.read(myChurchProvider).value;
+    if (mine == null || !mine.role.leads) return const SizedBox.shrink();
+    final name = mine.church.name;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(16, 12, 8, 14),
+        decoration: BoxDecoration(
+          color: colors.card,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: _liveToChurch
+                ? kLiveEmber.withValues(alpha: 0.6)
+                : colors.border,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                if (_liveToChurch)
+                  const LiveDot()
+                else
+                  Icon(Icons.groups_outlined, size: 16, color: colors.accent),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Go Live to $name',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: PulpitFonts.inter(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w500,
+                      color: colors.textPrimary,
+                    ),
+                  ),
+                ),
+                Transform.scale(
+                  scale: 0.82,
+                  child: Switch(
+                    value: _liveToChurch,
+                    activeThumbColor: kLiveEmber,
+                    onChanged: (on) async {
+                      HapticFeedback.selectionClick();
+                      await _setLiveToChurch(on, sermon, mine);
+                      setSheet(() {});
+                    },
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 2),
+            Padding(
+              padding: const EdgeInsets.only(right: 8),
+              child: Text(
+                _liveToChurch
+                    ? 'Your members can follow along from Home. Scripture and '
+                          'points appear on their phones as you reach them.'
+                    : 'Members see a Live Now card and follow along on their '
+                          'phones. Your notes appear as they do on screen.',
+                style: PulpitFonts.inter(
+                  fontSize: 12,
+                  height: 1.45,
+                  color: colors.textSecondary,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _setLiveToChurch(bool on, Sermon sermon, MyChurch mine) async {
+    final churchId = mine.church.id;
+    if (on) {
+      final code = preachSessionService.isActive
+          ? preachSessionService.activeCode!
+          : await preachSessionService.startSession();
+      try {
+        await liveService.goLive(
+          churchId: churchId,
+          code: code,
+          sermonTitle: sermon.title,
+          seriesName: sermon.series,
+        );
+      } catch (e) {
+        if (!_projectionEnabled) await preachSessionService.stopSession();
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Couldn’t reach your church. Check your connection and '
+                'try again.',
+              ),
+            ),
+          );
+        }
+        return;
+      }
+      if (!mounted) return;
+      setState(() {
+        _liveToChurch = true;
+        _liveChurchId = churchId;
+        _sessionCode = code;
+      });
+      _broadcastCurrentState();
+    } else {
+      setState(() {
+        _liveToChurch = false;
+        _liveChurchId = null;
+      });
+      liveService.end(churchId).catchError((_) {});
+      if (!_projectionEnabled) {
+        await preachSessionService.stopSession();
+        if (mounted) setState(() => _sessionCode = '');
+      }
+    }
+  }
+
   String _headerSubtitle(int total) {
     final parts = <String>[];
-    if (_projectionEnabled) {
+    if (_liveToChurch) {
+      parts.add('Live to church');
+    } else if (_projectionEnabled) {
       parts.add('On screen');
     } else if (_goalMinutes > 0) {
       parts.add('of $_goalMinutes min');
@@ -1442,8 +1587,10 @@ class _PreachingScreenState extends ConsumerState<PreachingScreen> {
                               onChanged: (val) async {
                                 HapticFeedback.selectionClick();
                                 if (val) {
-                                  final code = await preachSessionService
-                                      .startSession();
+                                  final code = preachSessionService.isActive
+                                      ? preachSessionService.activeCode!
+                                      : await preachSessionService
+                                            .startSession();
                                   setState(() {
                                     _projectionEnabled = true;
                                     _sessionCode = code;
@@ -1452,10 +1599,14 @@ class _PreachingScreenState extends ConsumerState<PreachingScreen> {
                                   // Immediately send the current state
                                   _broadcastCurrentState();
                                 } else {
-                                  await preachSessionService.stopSession();
+                                  // The church may still be following on
+                                  // the same session.
+                                  if (!_liveToChurch) {
+                                    await preachSessionService.stopSession();
+                                  }
                                   setState(() {
                                     _projectionEnabled = false;
-                                    _sessionCode = '';
+                                    if (!_liveToChurch) _sessionCode = '';
                                   });
                                   setSheet(() {});
                                 }
@@ -1596,6 +1747,9 @@ class _PreachingScreenState extends ConsumerState<PreachingScreen> {
                 ),
 
                 const SizedBox(height: 10),
+
+                // ── Live to church ─────────────────────────────
+                _liveToChurchCard(sermon, colors, setSheet),
 
                 // ── Timer goal ─────────────────────────────────
                 Container(
@@ -1866,11 +2020,13 @@ class _PreachingScreenState extends ConsumerState<PreachingScreen> {
     final translation = block.translation ?? defaultTranslation;
     final palette = ref.read(themeProvider).palette;
     final split = scriptureRef.lastIndexOf(' ');
-    final bookPart = split > 0 ? scriptureRef.substring(0, split) : scriptureRef;
+    final bookPart = split > 0
+        ? scriptureRef.substring(0, split)
+        : scriptureRef;
     final numberPart = split > 0
         ? scriptureRef.substring(split + 1).replaceAll('-', '–')
         : '';
-    final canProject = _projectionEnabled && preachSessionService.isActive;
+    final canProject = _sharing && preachSessionService.isActive;
 
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 18),
@@ -2038,7 +2194,9 @@ class _PreachingScreenState extends ConsumerState<PreachingScreen> {
       ),
     );
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('${block.scriptureRef ?? 'Scripture'} is on screen')),
+      SnackBar(
+        content: Text('${block.scriptureRef ?? 'Scripture'} is on screen'),
+      ),
     );
   }
 }

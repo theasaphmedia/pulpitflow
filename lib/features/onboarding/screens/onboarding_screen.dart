@@ -6,10 +6,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../data/models/church_model.dart';
+import '../../../data/services/church_service.dart';
+import '../../../shared/state/church_provider.dart';
 import '../../../shared/state/onboarding_provider.dart';
 import '../../../shared/state/profile_provider.dart';
 import '../../../shared/state/theme_provider.dart';
 import '../../../shared/widgets/brand.dart';
+import '../../church/widgets/church_search.dart';
 
 class OnboardingScreen extends ConsumerStatefulWidget {
   const OnboardingScreen({super.key});
@@ -23,6 +27,10 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   int _currentPage = 0;
   bool _saving = false;
 
+  // Welcome: preachers prepare and preach; members follow their church.
+  String _accountType = 'preacher';
+  bool get _member => _accountType == 'member';
+
   // Step 1
   final _nameCtrl = TextEditingController();
   String _ministryTitle = 'Pastor';
@@ -32,6 +40,8 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   final _cityCtrl = TextEditingController();
   final _countryCtrl = TextEditingController();
   String _denomination = 'Non-denominational';
+
+  Church? _church; // members: the church they picked
 
   // Step 3
   String _translation = 'KJV';
@@ -79,11 +89,16 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             fullName: _nameCtrl.text.trim().isEmpty
                 ? null
                 : _nameCtrl.text.trim(),
-            ministryTitle: _ministryTitle,
-            churchName: _churchCtrl.text.trim().isEmpty
+            ministryTitle: _member ? 'Member' : _ministryTitle,
+            accountType: _accountType,
+            churchName: _member
+                ? _church?.name
+                : _churchCtrl.text.trim().isEmpty
                 ? null
                 : _churchCtrl.text.trim(),
-            denomination: _denomination,
+            denomination: _member
+                ? (_church?.denomination ?? current.denomination)
+                : _denomination,
             city: _cityCtrl.text.trim().isEmpty ? null : _cityCtrl.text.trim(),
             country: _countryCtrl.text.trim().isEmpty
                 ? null
@@ -104,12 +119,32 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             );
           }
         }
+        if (_member && _church != null) await _joinChurch(_church!);
       }
 
       // Mark onboarding done — router will redirect to '/'
       await ref.read(onboardingNotifierProvider).complete();
     } finally {
       if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _joinChurch(Church church) async {
+    try {
+      final name = _nameCtrl.text.trim();
+      await churchService.join(church, displayName: name.isEmpty ? null : name);
+      ref.invalidate(myChurchProvider);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'We couldn’t join ${church.name} just now. You can join it '
+            'later from Your Church.',
+          ),
+          duration: const Duration(seconds: 4),
+        ),
+      );
     }
   }
 
@@ -222,15 +257,19 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                   _StepWelcome(
                     colors: colors,
                     palette: palette,
-                    onBegin: _nextPage,
+                    onChoose: (type) {
+                      setState(() => _accountType = type);
+                      _nextPage();
+                    },
                   ),
                   _StepPage(
                     colors: colors,
                     eyebrow: 'You',
                     title: 'What should we',
                     accent: 'call you?',
-                    subtitle:
-                        'This is how your sermons and profile are signed.',
+                    subtitle: _member
+                        ? 'This is how your church family will see you.'
+                        : 'This is how your sermons and profile are signed.',
                     button: _primaryBtn(colors, 'Continue', _nextPage),
                     children: [
                       _label(colors, 'YOUR NAME'),
@@ -241,91 +280,123 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                         autofill: AutofillHints.name,
                         capitalization: TextCapitalization.words,
                       ),
-                      const SizedBox(height: 24),
-                      _label(colors, 'HOW PEOPLE ADDRESS YOU'),
-                      _choiceWrap(
-                        colors,
-                        options: kMinistryTitles,
-                        selected: _ministryTitle,
-                        onSelect: (v) => setState(() => _ministryTitle = v),
-                      ),
+                      if (!_member) ...[
+                        const SizedBox(height: 24),
+                        _label(colors, 'HOW PEOPLE ADDRESS YOU'),
+                        _choiceWrap(
+                          colors,
+                          options: kMinistryTitles,
+                          selected: _ministryTitle,
+                          onSelect: (v) => setState(() => _ministryTitle = v),
+                        ),
+                      ],
                     ],
                   ),
-                  _StepPage(
-                    colors: colors,
-                    eyebrow: 'Your church',
-                    title: 'Where do you',
-                    accent: 'serve?',
-                    subtitle:
-                        'Your church will matter more here soon: members will '
-                        'be able to find it.',
-                    button: _primaryBtn(colors, 'Continue', _nextPage),
-                    children: [
-                      _label(colors, 'CHURCH NAME'),
-                      _textField(
+                  if (_member)
+                    _StepPage(
+                      colors: colors,
+                      eyebrow: 'Your church',
+                      title: 'Find your',
+                      accent: 'church',
+                      subtitle:
+                          'Search by name or city, or type the six-letter '
+                          'code your pastor shares.',
+                      button: _primaryBtn(
                         colors,
-                        controller: _churchCtrl,
-                        hint: 'e.g. Grace Chapel',
-                        autofill: AutofillHints.organizationName,
-                        capitalization: TextCapitalization.words,
+                        _church == null
+                            ? 'Skip for Now'
+                            : 'Join ${_church!.name}',
+                        _nextPage,
                       ),
-                      const SizedBox(height: 20),
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                _label(colors, 'CITY'),
-                                _textField(
-                                  colors,
-                                  controller: _cityCtrl,
-                                  hint: 'Lagos',
-                                  autofill: AutofillHints.addressCity,
-                                  capitalization: TextCapitalization.words,
-                                ),
-                              ],
-                            ),
+                      children: [
+                        ChurchSearch(
+                          colors: colors,
+                          selectedId: _church?.id,
+                          actionLabel: 'Choose',
+                          onPick: (c) => setState(
+                            () => _church = _church?.id == c.id ? null : c,
                           ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                _label(colors, 'COUNTRY'),
-                                _textField(
-                                  colors,
-                                  controller: _countryCtrl,
-                                  hint: 'Nigeria',
-                                  autofill: AutofillHints.countryName,
-                                  capitalization: TextCapitalization.words,
-                                ),
-                              ],
+                        ),
+                      ],
+                    )
+                  else
+                    _StepPage(
+                      colors: colors,
+                      eyebrow: 'Your church',
+                      title: 'Where do you',
+                      accent: 'serve?',
+                      subtitle:
+                          'Your church will matter more here soon: members will '
+                          'be able to find it.',
+                      button: _primaryBtn(colors, 'Continue', _nextPage),
+                      children: [
+                        _label(colors, 'CHURCH NAME'),
+                        _textField(
+                          colors,
+                          controller: _churchCtrl,
+                          hint: 'e.g. Grace Chapel',
+                          autofill: AutofillHints.organizationName,
+                          capitalization: TextCapitalization.words,
+                        ),
+                        const SizedBox(height: 20),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  _label(colors, 'CITY'),
+                                  _textField(
+                                    colors,
+                                    controller: _cityCtrl,
+                                    hint: 'Lagos',
+                                    autofill: AutofillHints.addressCity,
+                                    capitalization: TextCapitalization.words,
+                                  ),
+                                ],
+                              ),
                             ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 24),
-                      _label(colors, 'TRADITION'),
-                      _choiceWrap(
-                        colors,
-                        options: kDenominations,
-                        selected: _denomination,
-                        onSelect: (v) => setState(() => _denomination = v),
-                      ),
-                    ],
-                  ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  _label(colors, 'COUNTRY'),
+                                  _textField(
+                                    colors,
+                                    controller: _countryCtrl,
+                                    hint: 'Nigeria',
+                                    autofill: AutofillHints.countryName,
+                                    capitalization: TextCapitalization.words,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 24),
+                        _label(colors, 'TRADITION'),
+                        _choiceWrap(
+                          colors,
+                          options: kDenominations,
+                          selected: _denomination,
+                          onSelect: (v) => setState(() => _denomination = v),
+                        ),
+                      ],
+                    ),
                   _StepPage(
                     colors: colors,
                     eyebrow: 'Your Bible',
                     title: 'Which Bible do you',
-                    accent: 'preach from?',
-                    subtitle:
-                        'New sermons start in this translation. You can '
-                        'change it for any passage.',
+                    accent: _member ? 'read?' : 'preach from?',
+                    subtitle: _member
+                        ? 'Your Bible opens in this translation. You can '
+                              'change it any time.'
+                        : 'New sermons start in this translation. You can '
+                              'change it for any passage.',
                     button: _primaryBtn(
                       colors,
-                      'Start Preparing',
+                      _member ? 'Enter PulpitFlow' : 'Start Preparing',
                       _finish,
                       busy: _saving,
                     ),
@@ -357,21 +428,16 @@ class _StepWelcome extends StatelessWidget {
   const _StepWelcome({
     required this.colors,
     required this.palette,
-    required this.onBegin,
+    required this.onChoose,
   });
 
   final PulpitColors colors;
   final PulpitPalette palette;
-  final VoidCallback onBegin;
+  final ValueChanged<String> onChoose;
 
   @override
   Widget build(BuildContext context) {
     final glow = LivingLight.tones(palette).glow;
-    const promises = [
-      ('Prepare', 'Write the message, pull in any passage in seconds.'),
-      ('Preach', 'Your notes and scripture, large and calm, in the pulpit.'),
-      ('Study', 'The Hebrew and Greek beneath the English.'),
-    ];
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
       children: [
@@ -432,53 +498,90 @@ class _StepWelcome extends StatelessWidget {
           ),
         ).animate().fadeIn(duration: 500.ms),
         const SizedBox(height: 28),
-        for (var i = 0; i < promises.length; i++)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 18),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(
-                  width: 40,
-                  child: Text(
-                    '0${i + 1}',
-                    style: PulpitFonts.display(
-                      fontSize: 22,
-                      fontWeight: FontWeight.w300,
-                      height: 1.1,
-                      color: colors.accent,
-                    ),
-                  ),
-                ),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        promises[i].$1,
-                        style: PulpitFonts.inter(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: colors.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(promises[i].$2, style: PulpitType.label(colors)),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ).animate().fadeIn(delay: (200 + i * 90).ms, duration: 400.ms),
-        const SizedBox(height: 14),
-        _primaryBtn(colors, 'Set Up My Study', onBegin),
+        Text(
+          'HOW WILL YOU USE PULPITFLOW?',
+          style: PulpitType.eyebrow(colors.textSecondary),
+        ),
+        const SizedBox(height: 12),
+        _roleCard(
+          colors,
+          title: 'I preach',
+          body:
+              'Prepare messages, preach with your notes and scripture, '
+              'study the Hebrew and Greek, and set up your church.',
+          onTap: () => onChoose('preacher'),
+        ).animate().fadeIn(delay: 200.ms, duration: 400.ms),
         const SizedBox(height: 10),
+        _roleCard(
+          colors,
+          title: 'I’m a church member',
+          body:
+              'Find your church, follow its sermons, and read the Bible '
+              'with your church family.',
+          onTap: () => onChoose('member'),
+        ).animate().fadeIn(delay: 290.ms, duration: 400.ms),
+        const SizedBox(height: 14),
         Text(
           'Three short questions. You can change any answer later in Settings.',
           textAlign: TextAlign.center,
           style: PulpitType.caption(colors),
         ),
       ],
+    );
+  }
+
+  Widget _roleCard(
+    PulpitColors colors, {
+    required String title,
+    required String body,
+    required VoidCallback onTap,
+  }) {
+    return Semantics(
+      button: true,
+      child: Material(
+        color: colors.card,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: colors.border),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: () {
+            HapticFeedback.lightImpact();
+            onTap();
+          },
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 16, 14, 16),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: PulpitFonts.display(
+                          fontSize: 19,
+                          fontWeight: FontWeight.w700,
+                          color: colors.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(body, style: PulpitType.label(colors)),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Icon(
+                  PhosphorIconsLight.arrowRight,
+                  size: 20,
+                  color: colors.accent,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

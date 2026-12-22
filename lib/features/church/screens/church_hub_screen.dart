@@ -1,0 +1,751 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:phosphor_flutter/phosphor_flutter.dart';
+import 'package:share_plus/share_plus.dart';
+
+import '../../../core/theme/app_theme.dart';
+import '../../../data/models/church_model.dart';
+import '../../../data/services/church_service.dart';
+import '../../../data/services/live_service.dart';
+import '../../../shared/state/church_provider.dart';
+import '../../../shared/state/profile_provider.dart';
+import '../../../shared/state/theme_provider.dart';
+import '../../../shared/widgets/brand.dart';
+import '../widgets/live_now_card.dart';
+import '../widgets/church_ui.dart';
+
+/// Your church: who it is, how to invite people, and its team.
+class ChurchHubScreen extends ConsumerWidget {
+  const ChurchHubScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = ref.watch(themeProvider);
+    final colors = PulpitColors.of(theme);
+    final palette = theme.palette;
+    final mine = ref.watch(myChurchProvider);
+
+    return Scaffold(
+      backgroundColor: colors.background,
+      body: SafeArea(
+        child: mine.when(
+          loading: () => Center(
+            child: CircularProgressIndicator(
+              strokeWidth: 2,
+              color: colors.accent,
+            ),
+          ),
+          error: (_, _) => _Unavailable(colors: colors),
+          data: (m) => m == null
+              ? _NoChurch(colors: colors, palette: palette)
+              : _Hub(colors: colors, palette: palette, mine: m),
+        ),
+      ),
+    );
+  }
+}
+
+void _back(BuildContext context) {
+  HapticFeedback.lightImpact();
+  if (context.canPop()) {
+    context.pop();
+  } else {
+    context.go('/');
+  }
+}
+
+// ── No church yet ────────────────────────────────────────────────────────────
+
+class _NoChurch extends ConsumerWidget {
+  const _NoChurch({required this.colors, required this.palette});
+
+  final PulpitColors colors;
+  final PulpitPalette palette;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final member = ref.watch(profileProvider).value?.isMember ?? false;
+    final glow = LivingLight.tones(palette).glow;
+    return ListView(
+      padding: const EdgeInsets.only(bottom: 40),
+      children: [
+        PulpitPageHeader(
+          colors: colors,
+          eyebrow: 'Your church',
+          title: member ? 'Find your' : 'Bring your church',
+          accent: member ? 'church family' : 'with you',
+          subtitle: member
+              ? 'Join your church to follow its sermons and its people.'
+              : 'Set up your church so members can find it, follow your '
+                    'sermons and stay close through the week.',
+          onBack: () => _back(context),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
+          child: LivingLight(
+            palette: palette,
+            radius: 16,
+            padding: const EdgeInsets.fromLTRB(20, 20, 20, 20),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'HOW IT WORKS',
+                  style: PulpitType.eyebrow(LivingLight.inkSoft),
+                ),
+                const SizedBox(height: 14),
+                for (final (i, line) in [
+                  member
+                      ? 'Search for your church, or type the code your pastor shares.'
+                      : 'Set up your church in a minute: its name, place and service times.',
+                  member
+                      ? 'Join, and your church appears here.'
+                      : 'Share its six-letter code from the pulpit or the church group.',
+                  member
+                      ? 'Sermons, live listening and church life follow as they arrive.'
+                      : 'Members join with the code, and you choose who is on the team.',
+                ].indexed)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SizedBox(
+                          width: 34,
+                          child: Text(
+                            '0${i + 1}',
+                            style: PulpitFonts.display(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w300,
+                              height: 1.2,
+                              color: glow,
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          child: Text(
+                            line,
+                            style: PulpitFonts.inter(
+                              fontSize: 15,
+                              height: 1.5,
+                              color: LivingLight.ink,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (member)
+                churchPrimaryButton(
+                  colors,
+                  'Find My Church',
+                  () => context.push('/church/find'),
+                )
+              else ...[
+                churchPrimaryButton(
+                  colors,
+                  'Set Up My Church',
+                  () => context.push('/church/setup'),
+                ),
+                const SizedBox(height: 10),
+                churchSecondaryButton(
+                  colors,
+                  'Join an Existing Church',
+                  () => context.push('/church/find'),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ── Couldn't load ────────────────────────────────────────────────────────────
+
+class _Unavailable extends ConsumerWidget {
+  const _Unavailable({required this.colors});
+  final PulpitColors colors;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    return ListView(
+      children: [
+        PulpitPageHeader(
+          colors: colors,
+          eyebrow: 'Your church',
+          title: 'Your church isn’t',
+          accent: 'loading',
+          subtitle:
+              'We couldn’t reach your church’s page. Check your connection, '
+              'then try again.',
+          onBack: () => _back(context),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
+          child: churchPrimaryButton(
+            colors,
+            'Try Again',
+            () => ref.read(myChurchProvider.notifier).refresh(),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ── The hub ──────────────────────────────────────────────────────────────────
+
+class _Hub extends ConsumerWidget {
+  const _Hub({required this.colors, required this.palette, required this.mine});
+
+  final PulpitColors colors;
+  final PulpitPalette palette;
+  final MyChurch mine;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final church = mine.church;
+    final members = ref.watch(churchMembersProvider(church.id));
+    final live = ref.watch(churchLiveProvider).value;
+    final t = BlockTones.of(palette);
+    final glow = LivingLight.tones(palette).glow;
+    final details = [
+      if (church.place.isNotEmpty) church.place,
+      if (church.denomination?.isNotEmpty == true) church.denomination!,
+    ].join(' · ');
+
+    return RefreshIndicator(
+      color: colors.accent,
+      onRefresh: () => ref.read(myChurchProvider.notifier).refresh(),
+      child: ListView(
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.only(bottom: 48),
+        children: [
+          SizedBox(
+            height: 56,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 0),
+              child: Row(
+                children: [
+                  IconButton(
+                    tooltip: 'Back',
+                    onPressed: () => _back(context),
+                    icon: Icon(
+                      PhosphorIconsLight.caretLeft,
+                      size: 22,
+                      color: colors.textPrimary,
+                    ),
+                  ),
+                  Expanded(
+                    child: Text(
+                      'YOUR CHURCH · ${mine.role.label.toUpperCase()}',
+                      style: PulpitType.eyebrow(colors.textSecondary),
+                    ),
+                  ),
+                  if (mine.role.leads)
+                    IconButton(
+                      tooltip: 'Edit church details',
+                      onPressed: () => context.push('/church/setup?edit=1'),
+                      icon: Icon(
+                        PhosphorIconsLight.pencilSimple,
+                        size: 22,
+                        color: colors.textPrimary,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          if (live != null && live.startedBy != liveService.uid)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+              child: LiveNowCard(
+                colors: colors,
+                live: live,
+                churchName: church.name,
+              ),
+            ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
+            child: LivingLight(
+              palette: palette,
+              radius: 16,
+              padding: const EdgeInsets.fromLTRB(20, 22, 20, 22),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (details.isNotEmpty)
+                    Text(
+                      details.toUpperCase(),
+                      style: PulpitType.eyebrow(LivingLight.inkSoft),
+                    ),
+                  const SizedBox(height: 10),
+                  Text(
+                    church.name,
+                    style: PulpitFonts.display(
+                      fontSize: 34,
+                      fontWeight: FontWeight.w300,
+                      height: 1.08,
+                      letterSpacing: -0.6,
+                      color: LivingLight.ink,
+                    ),
+                  ),
+                  if (church.about?.isNotEmpty == true) ...[
+                    const SizedBox(height: 14),
+                    Text(
+                      church.about!,
+                      style: PulpitFonts.scripture(
+                        fontSize: 17,
+                        height: 1.5,
+                        color: LivingLight.ink,
+                      ),
+                    ),
+                  ],
+                  if (church.serviceTimes?.isNotEmpty == true) ...[
+                    const SizedBox(height: 16),
+                    Container(
+                      height: 1,
+                      color: LivingLight.ink.withValues(alpha: 0.15),
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      'WHEN WE GATHER',
+                      style: PulpitType.eyebrow(LivingLight.inkSoft),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      church.serviceTimes!,
+                      style: PulpitFonts.inter(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        height: 1.5,
+                        color: glow,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+            child: _InviteBlock(church: church, tones: t),
+          ),
+          const SizedBox(height: 28),
+          members.when(
+            loading: () => const SizedBox(height: 40),
+            error: (_, _) => Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              child: Text(
+                'We couldn’t load your church’s people. Pull down to try again.',
+                style: PulpitType.label(colors),
+              ),
+            ),
+            data: (people) => _People(
+              colors: colors,
+              people: people,
+              canManage: mine.role == ChurchRole.owner,
+              total: church.memberCount ?? people.length,
+            ),
+          ),
+          if (mine.role != ChurchRole.owner)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+              child: Center(
+                child: TextButton(
+                  onPressed: () => _confirmLeave(context, ref, church),
+                  style: TextButton.styleFrom(
+                    foregroundColor: colors.textSecondary,
+                  ),
+                  child: Text(
+                    'Leave ${church.name}',
+                    style: PulpitFonts.inter(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _confirmLeave(
+    BuildContext context,
+    WidgetRef ref,
+    Church church,
+  ) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: colors.surface,
+        title: Text(
+          'Leave ${church.name}?',
+          style: PulpitFonts.display(
+            fontSize: 20,
+            fontWeight: FontWeight.w700,
+            color: colors.textPrimary,
+          ),
+        ),
+        content: Text(
+          'You can join again any time with its code.',
+          style: PulpitType.label(colors),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Stay'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: TextButton.styleFrom(foregroundColor: colors.error),
+            child: const Text('Leave Church'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true) return;
+    try {
+      await churchService.leave(church.id);
+      await ref.read(myChurchProvider.notifier).refresh();
+    } catch (_) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('We couldn’t leave just now. Try again in a moment.'),
+        ),
+      );
+    }
+  }
+}
+
+class _InviteBlock extends StatelessWidget {
+  const _InviteBlock({required this.church, required this.tones});
+
+  final Church church;
+  final BlockTones tones;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = tones;
+    final message =
+        'Join ${church.name} on PulpitFlow. Open the app, tap Find My '
+        'Church and enter the code ${church.joinCode}.';
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: t.block,
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Text(
+              'INVITE YOUR CHURCH',
+              style: PulpitType.eyebrow(t.onBlock),
+            ),
+          ),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+            decoration: BoxDecoration(
+              color: t.tile,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Semantics(
+                  label: 'Church code ${church.joinCode.split('').join(' ')}',
+                  child: ExcludeSemantics(
+                    child: Text(
+                      church.joinCode,
+                      style: PulpitFonts.display(
+                        fontSize: 36,
+                        fontWeight: FontWeight.w300,
+                        letterSpacing: 8,
+                        color: t.tileText,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Members type this code in PulpitFlow to join.',
+                  style: PulpitFonts.inter(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: t.tileSoft,
+                  ),
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Expanded(
+                      child: _blockButton(
+                        t,
+                        PhosphorIconsLight.copy,
+                        'Copy',
+                        () {
+                          HapticFeedback.selectionClick();
+                          Clipboard.setData(
+                            ClipboardData(text: church.joinCode),
+                          );
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text('Church code copied')),
+                          );
+                        },
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _blockButton(
+                        t,
+                        PhosphorIconsLight.shareNetwork,
+                        'Share',
+                        () {
+                          HapticFeedback.selectionClick();
+                          SharePlus.instance.share(ShareParams(text: message));
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _blockButton(
+    BlockTones t,
+    IconData icon,
+    String label,
+    VoidCallback onTap,
+  ) {
+    return OutlinedButton.icon(
+      onPressed: onTap,
+      icon: Icon(icon, size: 18),
+      label: Text(label),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: t.tileText,
+        minimumSize: const Size.fromHeight(44),
+        side: BorderSide(color: t.tileSoft.withValues(alpha: 0.4)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        textStyle: PulpitFonts.inter(fontSize: 13, fontWeight: FontWeight.w700),
+      ),
+    );
+  }
+}
+
+class _People extends ConsumerWidget {
+  const _People({
+    required this.colors,
+    required this.people,
+    required this.canManage,
+    required this.total,
+  });
+
+  final PulpitColors colors;
+  final List<ChurchMember> people;
+  final bool canManage;
+  final int total;
+
+  static const _shown = 8;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final team = people.where((p) => p.role != ChurchRole.member).toList();
+    final congregation = people
+        .where((p) => p.role == ChurchRole.member)
+        .toList();
+    // [total] counts everyone, the team included.
+    final memberTotal = (total - team.length) < congregation.length
+        ? congregation.length
+        : total - team.length;
+    final rest = memberTotal - congregation.length.clamp(0, _shown);
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('THE TEAM', style: PulpitType.eyebrow(colors.accent)),
+          const SizedBox(height: 4),
+          for (final p in team) _row(context, ref, p),
+          const SizedBox(height: 22),
+          Text(
+            memberTotal == 1
+                ? 'MEMBERS · 1 PERSON'
+                : 'MEMBERS · $memberTotal PEOPLE',
+            style: PulpitType.eyebrow(colors.accent),
+          ),
+          const SizedBox(height: 4),
+          if (congregation.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 12),
+              child: Text(
+                'No members yet. Share the code above and they’ll appear here.',
+                style: PulpitType.label(colors),
+              ),
+            )
+          else ...[
+            for (final p in congregation.take(_shown)) _row(context, ref, p),
+            if (rest > 0)
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Text(
+                  rest == 1 ? 'and 1 more' : 'and $rest more',
+                  style: PulpitType.caption(colors),
+                ),
+              ),
+          ],
+          if (canManage) ...[
+            const SizedBox(height: 14),
+            Text(
+              'Tap a person to make them a preacher or part of the media team.',
+              style: PulpitType.caption(colors),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _row(BuildContext context, WidgetRef ref, ChurchMember p) {
+    final manageable = canManage && p.role != ChurchRole.owner;
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: manageable ? () => _pickRole(context, ref, p) : null,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10),
+        child: Row(
+          children: [
+            PersonInitial(colors: colors, name: p.name),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Text(
+                p.name,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: PulpitFonts.inter(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: colors.textPrimary,
+                ),
+              ),
+            ),
+            if (p.role != ChurchRole.member)
+              Text(
+                p.role.label.toUpperCase(),
+                style: PulpitType.eyebrow(colors.textSecondary),
+              ),
+            if (manageable) ...[
+              const SizedBox(width: 6),
+              Icon(
+                PhosphorIconsLight.caretRight,
+                size: 14,
+                color: colors.textSecondary,
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _pickRole(
+    BuildContext context,
+    WidgetRef ref,
+    ChurchMember p,
+  ) async {
+    HapticFeedback.selectionClick();
+    final role = await showModalBottomSheet<ChurchRole>(
+      context: context,
+      backgroundColor: colors.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                p.name,
+                style: PulpitFonts.display(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w700,
+                  color: colors.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Choose their place on the team.',
+                style: PulpitType.label(colors),
+              ),
+              const SizedBox(height: 12),
+              for (final (r, note) in const [
+                (ChurchRole.preacher, 'Can edit the church and preach to it.'),
+                (ChurchRole.media, 'Runs the screens during the service.'),
+                (ChurchRole.member, 'Part of the congregation.'),
+              ])
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  onTap: () => Navigator.pop(ctx, r),
+                  title: Text(
+                    r.label,
+                    style: PulpitFonts.inter(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: colors.textPrimary,
+                    ),
+                  ),
+                  subtitle: Text(note, style: PulpitType.caption(colors)),
+                  trailing: p.role == r
+                      ? Icon(
+                          PhosphorIconsFill.checkCircle,
+                          color: colors.accent,
+                        )
+                      : null,
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (role == null || role == p.role) return;
+    try {
+      await churchService.setRole(p, role);
+      ref.invalidate(churchMembersProvider(p.churchId));
+    } catch (_) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('We couldn’t change their role. Try again.'),
+        ),
+      );
+    }
+  }
+}
