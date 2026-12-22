@@ -342,6 +342,32 @@ class _Hub extends ConsumerWidget {
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+            child: Row(
+              children: [
+                Expanded(
+                  child: _HubTile(
+                    colors: colors,
+                    icon: PhosphorIconsLight.chatsCircle,
+                    title: 'Community',
+                    body: 'Notices and groups',
+                    onTap: () => context.push('/church/community'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _HubTile(
+                    colors: colors,
+                    icon: PhosphorIconsLight.handHeart,
+                    title: 'Give',
+                    body: 'Tithes and offerings',
+                    onTap: () => context.push('/church/give'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
             child: _InviteBlock(church: church, tones: t),
           ),
           const SizedBox(height: 28),
@@ -431,6 +457,68 @@ class _Hub extends ConsumerWidget {
         ),
       );
     }
+  }
+}
+
+class _HubTile extends StatelessWidget {
+  const _HubTile({
+    required this.colors,
+    required this.icon,
+    required this.title,
+    required this.body,
+    required this.onTap,
+  });
+
+  final PulpitColors colors;
+  final IconData icon;
+  final String title;
+  final String body;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = colors;
+    return Semantics(
+      button: true,
+      label: '$title. $body',
+      excludeSemantics: true,
+      child: Material(
+        color: c.card,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(color: c.border),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 12, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Icon(icon, size: 24, color: c.accent),
+                const SizedBox(height: 14),
+                Text(
+                  title,
+                  style: PulpitFonts.display(
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                    color: c.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  body,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: PulpitType.caption(c),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 

@@ -2,7 +2,10 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/models/church_model.dart';
+import '../../data/models/giving_model.dart';
 import '../../data/services/church_service.dart';
+import '../../data/services/community_service.dart';
+import '../../data/services/giving_service.dart';
 import '../../data/services/live_service.dart';
 import 'auth_provider.dart';
 
@@ -44,3 +47,19 @@ final churchLiveProvider = StreamProvider<LiveSession?>((ref) {
     if (kDebugMode) debugPrint('churchLiveProvider: $e');
   });
 });
+
+/// How to give to a church, in the lead pastor's order.
+final givingProvider = FutureProvider.family<List<GivingOption>, String>(
+  (ref, churchId) => givingService.list(churchId),
+);
+
+/// A church's groups: Announcements, Church Family and any leaders added.
+final churchGroupsProvider = FutureProvider.family<List<ChurchGroup>, String>(
+  (ref, churchId) => communityService.groups(churchId),
+);
+
+/// The latest messages in a group, kept live.
+final groupMessagesProvider =
+    StreamProvider.family<List<ChurchMessage>, String>(
+      (ref, groupId) => communityService.messages(groupId),
+    );

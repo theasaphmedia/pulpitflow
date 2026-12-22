@@ -8,8 +8,11 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../features/auth/screens/auth_screen.dart';
 import '../../features/bible/screens/bible_reader_screen.dart';
 import '../../features/church/screens/church_hub_screen.dart';
+import '../../features/church/screens/chat_screen.dart';
 import '../../features/church/screens/church_setup_screen.dart';
+import '../../features/church/screens/community_screen.dart';
 import '../../features/church/screens/find_church_screen.dart';
+import '../../features/church/screens/give_screen.dart';
 import '../../features/church/screens/listen_screen.dart';
 import '../../features/home/screens/home_screen.dart';
 import '../../features/ideas/screens/idea_bank_screen.dart';
@@ -265,6 +268,30 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           child: ChurchSetupScreen(
             editing: state.uri.queryParameters['edit'] == '1',
           ),
+        ),
+      ),
+      GoRoute(
+        path: '/church/give',
+        pageBuilder: (context, state) => slideRightPage(
+          context: context,
+          state: state,
+          child: const GiveScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/church/community',
+        pageBuilder: (context, state) => slideRightPage(
+          context: context,
+          state: state,
+          child: const CommunityScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/church/community/:groupId',
+        pageBuilder: (context, state) => slideRightPage(
+          context: context,
+          state: state,
+          child: ChatScreen(groupId: state.pathParameters['groupId']!),
         ),
       ),
       GoRoute(

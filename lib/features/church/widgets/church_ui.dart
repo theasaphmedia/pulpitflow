@@ -74,3 +74,67 @@ class PersonInitial extends StatelessWidget {
     );
   }
 }
+
+/// Small upper-case label above a form field.
+Widget churchFieldLabel(PulpitColors c, String text) => Padding(
+  padding: const EdgeInsets.only(bottom: 8),
+  child: Text(text, style: PulpitType.eyebrow(c.textSecondary)),
+);
+
+/// The filled, rounded text field used in church forms.
+Widget churchTextField(
+  PulpitColors c,
+  TextEditingController ctrl,
+  String hint, {
+  String? error,
+  ValueChanged<String>? onChanged,
+  int maxLines = 1,
+  int? maxLength,
+  TextInputType? keyboardType,
+  TextCapitalization capitalization = TextCapitalization.none,
+  bool autocorrect = true,
+  List<String>? autofillHints,
+}) {
+  return TextField(
+    controller: ctrl,
+    maxLines: maxLines,
+    minLines: 1,
+    maxLength: maxLength,
+    keyboardType: keyboardType,
+    textCapitalization: capitalization,
+    autocorrect: autocorrect,
+    enableSuggestions: autocorrect,
+    autofillHints: autofillHints,
+    onChanged: onChanged,
+    style: PulpitFonts.inter(
+      fontSize: 16,
+      fontWeight: FontWeight.w500,
+      color: c.textPrimary,
+    ),
+    decoration: InputDecoration(
+      hintText: '$hint…',
+      hintStyle: PulpitFonts.inter(fontSize: 16, color: c.textSecondary),
+      errorText: error,
+      counterText: '',
+      filled: true,
+      fillColor: c.card,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(color: c.border),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(color: c.accent, width: 1.4),
+      ),
+      errorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(color: c.error),
+      ),
+      focusedErrorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(color: c.error, width: 1.4),
+      ),
+    ),
+  );
+}
