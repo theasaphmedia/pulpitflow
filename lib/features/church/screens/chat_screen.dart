@@ -14,9 +14,12 @@ import '../../../shared/state/theme_provider.dart';
 
 /// One group's conversation.
 class ChatScreen extends ConsumerStatefulWidget {
-  const ChatScreen({super.key, required this.groupId});
+  const ChatScreen({super.key, required this.groupId, this.embedded = false});
 
   final String groupId;
+
+  /// True beside the group list on desktop, where Back has nowhere to go.
+  final bool embedded;
 
   @override
   ConsumerState<ChatScreen> createState() => _ChatScreenState();
@@ -109,7 +112,12 @@ class _ChatScreenState extends ConsumerState<ChatScreen> {
       body: SafeArea(
         child: Column(
           children: [
-            _Header(colors: c, group: group, church: mine.church, onBack: back),
+            _Header(
+              colors: c,
+              group: group,
+              church: mine.church,
+              onBack: widget.embedded ? null : back,
+            ),
             Divider(height: 1, color: c.border),
             Expanded(
               child: messages.when(
@@ -191,7 +199,7 @@ class _Header extends StatelessWidget {
   final PulpitColors colors;
   final ChurchGroup group;
   final Church church;
-  final VoidCallback onBack;
+  final VoidCallback? onBack;
 
   @override
   Widget build(BuildContext context) {
@@ -200,11 +208,14 @@ class _Header extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(4, 6, 16, 10),
       child: Row(
         children: [
-          IconButton(
-            tooltip: 'Back',
-            onPressed: onBack,
-            icon: Icon(PhosphorIconsLight.caretLeft, color: c.textPrimary),
-          ),
+          if (onBack == null)
+            const SizedBox(width: 16)
+          else
+            IconButton(
+              tooltip: 'Back',
+              onPressed: onBack,
+              icon: Icon(PhosphorIconsLight.caretLeft, color: c.textPrimary),
+            ),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

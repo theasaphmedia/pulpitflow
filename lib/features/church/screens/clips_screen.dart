@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:share_plus/share_plus.dart';
+import '../../../core/share_origin.dart';
 import 'package:video_player/video_player.dart';
 
 import '../../../core/theme/app_theme.dart';
@@ -470,7 +471,9 @@ class _ClipPageState extends State<_ClipPage> {
         if ((clip.scriptureRef ?? '').isNotEmpty) clip.scriptureRef!,
         '— ${widget.churchName}, on PulpitFlow',
       ].join('\n');
-      await SharePlus.instance.share(ShareParams(text: text));
+      await SharePlus.instance.share(
+        ShareParams(sharePositionOrigin: shareOrigin(), text: text),
+      );
     } else if (choice == 'delete') {
       final ok = await showDialog<bool>(
         context: context,

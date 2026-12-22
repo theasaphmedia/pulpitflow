@@ -3,6 +3,7 @@
 
 #include <flutter/dart_project.h>
 #include <flutter/flutter_view_controller.h>
+#include <flutter/method_channel.h>
 
 #include <memory>
 
@@ -23,6 +24,14 @@ class FlutterWindow : public Win32Window {
                          LPARAM const lparam) noexcept override;
 
  private:
+  // Fills the monitor the window is on, or puts the window back.
+  void SetFullScreen(bool on);
+
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
+      window_channel_;
+  bool full_screen_ = false;
+  WINDOWPLACEMENT placement_ = {sizeof(WINDOWPLACEMENT)};
+
   // The project to run.
   flutter::DartProject project_;
 

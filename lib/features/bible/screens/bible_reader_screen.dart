@@ -19,6 +19,7 @@ import '../../editor/widgets/scripture_sheet.dart';
 import '../../library/screens/concordance_screen.dart';
 import '../../library/screens/highlights_screen.dart';
 import '../data/highlights_service.dart';
+import '../widgets/bible_nav_panel.dart';
 import '../widgets/scripture_overlay.dart';
 
 const List<Map<String, String>> _kBibleTranslations = [
@@ -71,7 +72,11 @@ class BibleReaderScreen extends ConsumerStatefulWidget {
     this.initialTranslation,
     this.initialVerse,
     this.onAddToSermon,
+    this.embedded = false,
   });
+
+  /// True beside the sermon editor on desktop: no Back button, no book list.
+  final bool embedded;
 
   @override
   ConsumerState<BibleReaderScreen> createState() => _BibleReaderScreenState();
@@ -318,61 +323,98 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
     final colors = PulpitColors.of(ref.watch(themeProvider));
     final selecting = _selectedVerses.isNotEmpty;
 
+    // With a mouse the chapter arrows live in the header, clear of the text.
+    Widget reader({required bool headerArrows}) => Column(
+      children: [
+        _buildHeader(colors, arrows: headerArrows),
+        Expanded(
+          child: Stack(
+            children: [
+              PageView.builder(
+                controller: _pageController,
+                physics: const BouncingScrollPhysics(),
+                onPageChanged: _onPageChanged,
+                itemCount: _kGlobalChapterIndex.length,
+                // Plain flat swipe between chapters, by Solomon's call.
+                itemBuilder: (context, page) => _buildChapterPage(page, colors),
+              ),
+              if (!selecting && !headerArrows) ...[
+                Positioned(
+                  left: 16,
+                  bottom: 16,
+                  child: _chapterArrow(colors, back: true),
+                ),
+                Positioned(
+                  right: 16,
+                  bottom: 16,
+                  child: _chapterArrow(colors, back: false),
+                ),
+              ],
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 200),
+                  transitionBuilder: (child, anim) => FadeTransition(
+                    opacity: anim,
+                    child: SlideTransition(
+                      position: Tween(
+                        begin: const Offset(0, 0.15),
+                        end: Offset.zero,
+                      ).animate(anim),
+                      child: child,
+                    ),
+                  ),
+                  child: selecting
+                      ? _buildSelectionBar(colors)
+                      : const SizedBox.shrink(),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+
     return Scaffold(
       backgroundColor: colors.background,
       body: SafeArea(
-        child: Column(
-          children: [
-            _buildHeader(colors),
-            Expanded(
-              child: Stack(
-                children: [
-                  PageView.builder(
-                    controller: _pageController,
-                    physics: const BouncingScrollPhysics(),
-                    onPageChanged: _onPageChanged,
-                    itemCount: _kGlobalChapterIndex.length,
-                    // Plain flat swipe between chapters, by Solomon's call.
-                    itemBuilder: (context, page) =>
-                        _buildChapterPage(page, colors),
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final wide = !widget.embedded && box.maxWidth >= 760;
+            final page = Row(
+              children: [
+                if (wide)
+                  BibleNavPanel(
+                    colors: colors,
+                    book: _book,
+                    chapter: _chapter,
+                    onOpen: _jumpTo,
                   ),
-                  if (!selecting) ...[
-                    Positioned(
-                      left: 16,
-                      bottom: 16,
-                      child: _chapterArrow(colors, back: true),
-                    ),
-                    Positioned(
-                      right: 16,
-                      bottom: 16,
-                      child: _chapterArrow(colors, back: false),
-                    ),
-                  ],
-                  Positioned(
-                    left: 0,
-                    right: 0,
-                    bottom: 0,
-                    child: AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 200),
-                      transitionBuilder: (child, anim) => FadeTransition(
-                        opacity: anim,
-                        child: SlideTransition(
-                          position: Tween(
-                            begin: const Offset(0, 0.15),
-                            end: Offset.zero,
-                          ).animate(anim),
-                          child: child,
-                        ),
-                      ),
-                      child: selecting
-                          ? _buildSelectionBar(colors)
-                          : const SizedBox.shrink(),
+                // Lines stay a comfortable length however wide the window.
+                Expanded(
+                  key: const ValueKey('reader'),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 760),
+                      child: reader(headerArrows: wide || widget.embedded),
                     ),
                   ),
-                ],
-              ),
-            ),
-          ],
+                ),
+              ],
+            );
+            if (!wide) return page;
+            return CallbackShortcuts(
+              bindings: {
+                const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
+                    _turnChapter(back: true),
+                const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
+                    _turnChapter(back: false),
+              },
+              child: Focus(autofocus: true, child: page),
+            );
+          },
         ),
       ),
     );
@@ -641,8 +683,8 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
 
   /// One pill holds where you are: tap the book and chapter to go anywhere,
   /// tap the version to change it. Highlights and Concordance sit beside it.
-  Widget _buildHeader(PulpitColors colors) {
-    final canPop = Navigator.of(context).canPop();
+  Widget _buildHeader(PulpitColors colors, {required bool arrows}) {
+    final canPop = !widget.embedded && Navigator.of(context).canPop();
     return Padding(
       padding: EdgeInsets.fromLTRB(canPop ? 4 : 16, 6, 6, 4),
       child: Row(
@@ -716,6 +758,24 @@ class _BibleReaderScreenState extends ConsumerState<BibleReaderScreen> {
               ),
             ),
           ),
+          if (arrows) ...[
+            IconButton(
+              tooltip: 'Previous chapter',
+              onPressed: _currentPage > 0
+                  ? () => _turnChapter(back: true)
+                  : null,
+              icon: const Icon(PhosphorIconsLight.caretLeft, size: 20),
+              color: colors.textPrimary,
+            ),
+            IconButton(
+              tooltip: 'Next chapter',
+              onPressed: _currentPage < _kGlobalChapterIndex.length - 1
+                  ? () => _turnChapter(back: false)
+                  : null,
+              icon: const Icon(PhosphorIconsLight.caretRight, size: 20),
+              color: colors.textPrimary,
+            ),
+          ],
           IconButton(
             tooltip: 'Search the Bible',
             onPressed: () {

@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:share_plus/share_plus.dart';
+import '../../../core/share_origin.dart';
 
 import '../../../data/models/sermon_model.dart';
 
@@ -13,7 +14,11 @@ class SermonShareService {
   /// Shares the sermon outline as plain text via the OS share sheet.
   static Future<void> shareOutline(Sermon sermon) async {
     final text = _buildOutlineText(sermon);
-    await Share.share(text, subject: sermon.title);
+    await Share.share(
+      text,
+      subject: sermon.title,
+      sharePositionOrigin: shareOrigin(),
+    );
   }
 
   /// Copies the sermon outline as plain text to the system clipboard.
@@ -40,13 +45,11 @@ class SermonShareService {
     }
 
     final statusLabel = switch (sermon.status) {
-      SermonStatus.draft    => 'Draft',
-      SermonStatus.ready    => 'Ready',
+      SermonStatus.draft => 'Draft',
+      SermonStatus.ready => 'Ready',
       SermonStatus.preached => 'Preached',
     };
-    buffer.writeln(
-      '$statusLabel  •  ${_dateFmt.format(sermon.updatedAt)}',
-    );
+    buffer.writeln('$statusLabel  •  ${_dateFmt.format(sermon.updatedAt)}');
 
     buffer.writeln();
     buffer.writeln('─' * 40);
@@ -146,6 +149,7 @@ class SermonShareService {
     await Share.share(
       text,
       subject: sermon.title,
+      sharePositionOrigin: shareOrigin(),
     );
   }
 }

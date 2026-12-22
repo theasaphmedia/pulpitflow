@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:share_plus/share_plus.dart';
+import '../../../core/share_origin.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../data/models/church_model.dart';
@@ -20,6 +21,7 @@ import '../../../shared/state/days_with_god_provider.dart';
 import '../../../shared/state/rhythm_provider.dart';
 import '../../../shared/state/theme_provider.dart';
 import '../../../shared/widgets/brand.dart';
+import '../../../shared/widgets/wide_layout.dart';
 import '../../church/widgets/live_now_card.dart';
 
 /// The pastor's Studio: the app's landing screen.
@@ -134,86 +136,149 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       ..removeWhere((s) => s.id == featured?.id)
       ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
 
+    final header = _Header(
+      colors: colors,
+      eyebrow: DateFormat(
+        'EEEE · d MMMM',
+        locale,
+      ).format(DateTime.now()).toUpperCase(),
+      greeting: _greeting,
+      name: name,
+      days: days,
+      palette: theme.palette,
+    );
+    final liveCard = showLive
+        ? LiveNowCard(
+            colors: colors,
+            live: live,
+            churchName: church.value!.church.name,
+          ).animate().fadeIn(duration: 400.ms)
+        : null;
+    final week = _WeekStrip(colors: colors, days: days, locale: locale);
+    final rhythm = _RhythmBlock(
+      palette: theme.palette,
+      kept: ref.watch(rhythmProvider).value ?? const <RhythmSlot>{},
+      onOpen: (slot) => _openRhythm(context, colors, slot),
+    ).animate().fadeIn(duration: 400.ms);
+    final verse = _VerseCard(
+      colors: colors,
+      palette: theme.palette,
+      loading: _votdLoading,
+      passage: _votd,
+    ).animate().fadeIn(duration: 400.ms);
+    // Hidden until the church tables exist on the server.
+    final churchCard = church.hasError
+        ? null
+        : _ChurchCard(
+            colors: colors,
+            mine: church.value,
+            loading: church.isLoading,
+            member: member,
+          ).animate().fadeIn(duration: 400.ms);
+    final hero = member
+        ? null
+        : _HeroCard(
+                colors: colors,
+                sermon: featured,
+                loading: sermonsLoading,
+                locale: locale,
+              )
+              .animate()
+              .fadeIn(duration: 400.ms)
+              .slideY(begin: 0.04, end: 0, curve: PulpitMotion.curve);
+    final quick = _QuickActions(
+      colors: colors,
+      member: member,
+    ).animate().fadeIn(duration: 400.ms, delay: 80.ms);
+    Widget? recents(int count) => member || recent.isEmpty
+        ? null
+        : _RecentSermons(
+            colors: colors,
+            sermons: recent.take(count).toList(),
+            total: sermons.length,
+            locale: locale,
+          ).animate().fadeIn(duration: 400.ms, delay: 200.ms);
+
     return Scaffold(
       backgroundColor: colors.background,
       body: SafeArea(
-        child: ListView(
-          physics: const BouncingScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
-          children: [
-            _Header(
-              colors: colors,
-              eyebrow: DateFormat(
-                'EEEE · d MMMM',
-                locale,
-              ).format(DateTime.now()).toUpperCase(),
-              greeting: _greeting,
-              name: name,
-              days: days,
-              palette: theme.palette,
-            ),
-            if (showLive) ...[
-              const SizedBox(height: 20),
-              LiveNowCard(
-                colors: colors,
-                live: live,
-                churchName: church.value!.church.name,
-              ).animate().fadeIn(duration: 400.ms),
-            ],
-            const SizedBox(height: 20),
-            _WeekStrip(colors: colors, days: days, locale: locale),
-            const SizedBox(height: 16),
-            _RhythmBlock(
-              palette: theme.palette,
-              kept: ref.watch(rhythmProvider).value ?? const <RhythmSlot>{},
-              onOpen: (slot) => _openRhythm(context, colors, slot),
-            ).animate().fadeIn(duration: 400.ms),
-            const SizedBox(height: 16),
-            _VerseCard(
-              colors: colors,
-              palette: theme.palette,
-              loading: _votdLoading,
-              passage: _votd,
-            ).animate().fadeIn(duration: 400.ms),
-            // Hidden until the church tables exist on the server.
-            if (!church.hasError) ...[
-              const SizedBox(height: 16),
-              _ChurchCard(
-                colors: colors,
-                mine: church.value,
-                loading: church.isLoading,
-                member: member,
-              ).animate().fadeIn(duration: 400.ms),
-            ],
-            if (!member) ...[
-              const SizedBox(height: 16),
-              _HeroCard(
-                    colors: colors,
-                    sermon: featured,
-                    loading: sermonsLoading,
-                    locale: locale,
-                  )
-                  .animate()
-                  .fadeIn(duration: 400.ms)
-                  .slideY(begin: 0.04, end: 0, curve: PulpitMotion.curve),
-            ],
-            const SizedBox(height: 20),
-            _QuickActions(
-              colors: colors,
-              member: member,
-            ).animate().fadeIn(duration: 400.ms, delay: 80.ms),
-            if (!member && recent.isNotEmpty) ...[
-              const SizedBox(height: 28),
-              _RecentSermons(
-                colors: colors,
-                sermons: recent.take(3).toList(),
-                total: sermons.length,
-                locale: locale,
-              ).animate().fadeIn(duration: 400.ms, delay: 200.ms),
-            ],
-          ],
+        child: LayoutBuilder(
+          builder: (context, box) {
+            // Desktop: the sermon and the verse lead on the left; the week,
+            // the rhythm and the church keep to a column on the right. The
+            // menu already holds the quick actions.
+            if (box.maxWidth >= 860) {
+              return PageColumn(
+                maxWidth: 1160,
+                child: ListView(
+                  padding: const EdgeInsets.fromLTRB(32, 28, 32, 48),
+                  children: [
+                    header,
+                    const SizedBox(height: 28),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: _stack([
+                            liveCard,
+                            hero,
+                            verse,
+                            recents(5),
+                          ], gap: 20),
+                        ),
+                        const SizedBox(width: 28),
+                        SizedBox(
+                          width: 340,
+                          child: _stack([week, rhythm, churchCard], gap: 20),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              );
+            }
+            final recentThree = recents(3);
+            return ListView(
+              physics: const BouncingScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
+              children: [
+                header,
+                if (liveCard != null) ...[const SizedBox(height: 20), liveCard],
+                const SizedBox(height: 20),
+                week,
+                const SizedBox(height: 16),
+                rhythm,
+                const SizedBox(height: 16),
+                verse,
+                if (churchCard != null) ...[
+                  const SizedBox(height: 16),
+                  churchCard,
+                ],
+                if (hero != null) ...[const SizedBox(height: 16), hero],
+                const SizedBox(height: 20),
+                quick,
+                if (recentThree != null) ...[
+                  const SizedBox(height: 28),
+                  recentThree,
+                ],
+              ],
+            );
+          },
         ),
       ),
+    );
+  }
+
+  static Widget _stack(List<Widget?> items, {required double gap}) {
+    final shown = items.nonNulls.toList();
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (i, w) in shown.indexed) ...[
+          if (i > 0) SizedBox(height: gap),
+          w,
+        ],
+      ],
     );
   }
 }
@@ -1364,6 +1429,7 @@ class _VerseCardState extends State<_VerseCard> {
                         HapticFeedback.selectionClick();
                         SharePlus.instance.share(
                           ShareParams(
+                            sharePositionOrigin: shareOrigin(),
                             text:
                                 '\u201C$text\u201D\n${p.reference} (${p.translation})',
                           ),

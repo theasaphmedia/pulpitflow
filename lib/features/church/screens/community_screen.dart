@@ -9,14 +9,79 @@ import '../../../data/services/community_service.dart';
 import '../../../shared/state/church_provider.dart';
 import '../../../shared/state/theme_provider.dart';
 import '../../../shared/widgets/brand.dart';
+import '../../../shared/widgets/wide_layout.dart';
 import '../widgets/church_ui.dart';
+import 'chat_screen.dart';
 
 /// The groups inside the user's church. Leaders can add new ones.
-class CommunityScreen extends ConsumerWidget {
-  const CommunityScreen({super.key});
+///
+/// Phones show the list, then one conversation at a time ([groupId]).
+/// Desktop windows show both side by side.
+class CommunityScreen extends ConsumerStatefulWidget {
+  const CommunityScreen({super.key, this.groupId});
+
+  final String? groupId;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<CommunityScreen> createState() => _CommunityScreenState();
+}
+
+class _CommunityScreenState extends ConsumerState<CommunityScreen> {
+  late String? _groupId = widget.groupId;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, box) {
+        if (box.maxWidth < 760) {
+          return widget.groupId == null
+              ? _list(context)
+              : ChatScreen(groupId: widget.groupId!);
+        }
+        final mine = ref.watch(myChurchProvider).value;
+        if (mine == null) return PageColumn(child: _list(context));
+        final groups =
+            ref.watch(churchGroupsProvider(mine.church.id)).value ??
+            const <ChurchGroup>[];
+        final open =
+            groups.where((g) => g.id == _groupId).firstOrNull ??
+            groups.firstOrNull;
+        return Row(
+          children: [
+            SizedBox(
+              width: 340,
+              child: _list(
+                context,
+                openId: open?.id,
+                onOpen: (id) => setState(() => _groupId = id),
+              ),
+            ),
+            VerticalDivider(
+              width: 1,
+              color: PulpitColors.of(ref.watch(themeProvider)).border,
+            ),
+            Expanded(
+              child: open == null
+                  ? const SizedBox.shrink()
+                  : PageColumn(
+                      child: ChatScreen(
+                        key: ValueKey(open.id),
+                        groupId: open.id,
+                        embedded: true,
+                      ),
+                    ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _list(
+    BuildContext context, {
+    String? openId,
+    ValueChanged<String>? onOpen,
+  }) {
     final c = PulpitColors.of(ref.watch(themeProvider));
     final mine = ref.watch(myChurchProvider).value;
     void back() => context.canPop() ? context.pop() : context.go('/');
@@ -101,9 +166,12 @@ class CommunityScreen extends ConsumerWidget {
                     _GroupRow(
                       colors: c,
                       group: g,
-                      onTap: () => context.push(
-                        '/church/community/${Uri.encodeComponent(g.id)}',
-                      ),
+                      selected: g.id == openId,
+                      onTap: () => onOpen != null
+                          ? onOpen(g.id)
+                          : context.push(
+                              '/church/community/${Uri.encodeComponent(g.id)}',
+                            ),
                       onLongPress: leads && i > 1
                           ? () => _confirmRemove(context, ref, c, church, g)
                           : null,
@@ -189,9 +257,11 @@ class _GroupRow extends StatelessWidget {
     required this.group,
     required this.onTap,
     this.onLongPress,
+    this.selected = false,
   });
 
   final PulpitColors colors;
+  final bool selected;
   final ChurchGroup group;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
@@ -200,64 +270,69 @@ class _GroupRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = colors;
     final g = group;
-    return InkWell(
-      onTap: onTap,
-      onLongPress: onLongPress,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 14, 16, 14),
-        child: Row(
-          children: [
-            Container(
-              width: 44,
-              height: 44,
-              alignment: Alignment.center,
-              decoration: BoxDecoration(
-                color: c.accent.withValues(alpha: 0.14),
-                borderRadius: BorderRadius.circular(12),
+    return Ink(
+      color: selected ? c.card : null,
+      child: InkWell(
+        onTap: onTap,
+        onLongPress: onLongPress,
+        // Right-click does what a long press does on a phone.
+        onSecondaryTap: onLongPress,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 16, 14),
+          child: Row(
+            children: [
+              Container(
+                width: 44,
+                height: 44,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: c.accent.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Icon(
+                  g.announcements
+                      ? PhosphorIconsLight.megaphoneSimple
+                      : PhosphorIconsLight.chatsCircle,
+                  size: 22,
+                  color: c.accent,
+                ),
               ),
-              child: Icon(
-                g.announcements
-                    ? PhosphorIconsLight.megaphoneSimple
-                    : PhosphorIconsLight.chatsCircle,
-                size: 22,
-                color: c.accent,
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    g.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: PulpitFonts.display(
-                      fontSize: 16.5,
-                      fontWeight: FontWeight.w700,
-                      color: c.textPrimary,
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      g.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: PulpitFonts.display(
+                        fontSize: 16.5,
+                        fontWeight: FontWeight.w700,
+                        color: c.textPrimary,
+                      ),
                     ),
-                  ),
-                  const SizedBox(height: 2),
-                  Text(
-                    g.announcements
-                        ? 'Leaders post · everyone reads'
-                        : (g.about?.trim().isNotEmpty == true
-                              ? g.about!.trim()
-                              : 'Everyone can post'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: PulpitType.caption(c),
-                  ),
-                ],
+                    const SizedBox(height: 2),
+                    Text(
+                      g.announcements
+                          ? 'Leaders post · everyone reads'
+                          : (g.about?.trim().isNotEmpty == true
+                                ? g.about!.trim()
+                                : 'Everyone can post'),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: PulpitType.caption(c),
+                    ),
+                  ],
+                ),
               ),
-            ),
-            Icon(
-              PhosphorIconsLight.caretRight,
-              size: 16,
-              color: c.textSecondary,
-            ),
-          ],
+              Icon(
+                PhosphorIconsLight.caretRight,
+                size: 16,
+                color: c.textSecondary,
+              ),
+            ],
+          ),
         ),
       ),
     );

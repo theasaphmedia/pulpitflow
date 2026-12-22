@@ -9,6 +9,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
 import 'app.dart';
+import 'core/full_screen.dart';
 
 // Project ref in the URL must match the `ref` claim inside the anon JWT,
 // otherwise Supabase rejects every request.
@@ -80,6 +81,8 @@ void main() async {
 
   // Keep screen on during preaching (default off, enabled per screen)
   await WakelockPlus.disable();
+
+  FullScreen.listen();
 
   runApp(const ProviderScope(child: PulpitFlowApp()));
 }

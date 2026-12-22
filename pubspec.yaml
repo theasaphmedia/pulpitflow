@@ -25,7 +25,6 @@ dependencies:
   dio: ^5.9.2
   logger: ^2.7.0
   supabase_flutter: ^2.12.4
-  flutter_secure_storage: ^10.0.0
   flutter_dotenv: ^6.0.1
   wakelock_plus: ^1.5.2
   package_info_plus: 9.0.0
@@ -48,6 +47,7 @@ dependencies:
   qr_flutter: any
   phosphor_flutter: ^2.1.0
   video_player: ^2.11.1
+  video_player_win: ^3.3.2
 
 dev_dependencies:
   flutter_test:

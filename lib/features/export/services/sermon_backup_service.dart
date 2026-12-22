@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:intl/intl.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
+import '../../../core/share_origin.dart';
 
 import '../../../data/models/sermon_model.dart';
 
@@ -55,6 +56,7 @@ class SermonBackupService {
       subject: 'PulpitFlow Backup — $stamp',
       text:
           'PulpitFlow sermon backup · ${sermons.length} sermon${sermons.length == 1 ? '' : 's'} · $stamp',
+      sharePositionOrigin: shareOrigin(),
     );
   }
 

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:share_plus/share_plus.dart';
+import '../../../core/share_origin.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../data/models/church_model.dart';
@@ -622,7 +623,12 @@ class _InviteBlock extends StatelessWidget {
                         'Share',
                         () {
                           HapticFeedback.selectionClick();
-                          SharePlus.instance.share(ShareParams(text: message));
+                          SharePlus.instance.share(
+                            ShareParams(
+                              sharePositionOrigin: shareOrigin(),
+                              text: message,
+                            ),
+                          );
                         },
                       ),
                     ),

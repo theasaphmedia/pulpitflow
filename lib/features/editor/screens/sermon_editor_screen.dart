@@ -13,6 +13,8 @@ import 'package:read_pdf_text/read_pdf_text.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:syncfusion_flutter_pdf/pdf.dart' as syncfusion_pdf;
 
+import 'package:phosphor_flutter/phosphor_flutter.dart';
+import '../../../shared/widgets/wide_layout.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/constants/scripture_data.dart';
 import '../../../core/constants/bible_books.dart';
@@ -57,6 +59,10 @@ class _SermonEditorScreenState extends ConsumerState<SermonEditorScreen> {
   static final RegExp _scriptureRefRegex = _buildScriptureRegex();
 
   bool _focusMode = false;
+
+  /// Desktop: the Bible sits beside the manuscript until it’s closed.
+  bool _sideBible = true;
+  bool get _wide => MediaQuery.sizeOf(context).width >= 1080;
 
   // ── Word count goal ───────────────────────────────────────────────────────────
   int _wordCountGoal = 0; // 0 = no goal set
@@ -763,6 +769,11 @@ class _SermonEditorScreenState extends ConsumerState<SermonEditorScreen> {
   /// Opens the full Bible Reader without going through a chip first.
   Future<void> _openBibleReader() async {
     if (!mounted) return;
+    // Desktop has room to keep the Bible open beside the manuscript.
+    if (_wide) {
+      setState(() => _sideBible = !_sideBible);
+      return;
+    }
     await Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => BibleReaderScreen(
@@ -820,11 +831,15 @@ class _SermonEditorScreenState extends ConsumerState<SermonEditorScreen> {
               children: [
                 // Full-screen editor content
                 SafeArea(
-                  child: _initialized
-                      ? _buildInlineEditor(context, sermon, colors)
-                      : Center(
-                          child: CircularProgressIndicator(color: colors.accent),
-                        ),
+                  child: PageColumn(
+                    child: _initialized
+                        ? _buildInlineEditor(context, sermon, colors)
+                        : Center(
+                            child: CircularProgressIndicator(
+                              color: colors.accent,
+                            ),
+                          ),
+                  ),
                 ),
                 // Minimal exit button
                 Positioned(
@@ -922,13 +937,36 @@ class _SermonEditorScreenState extends ConsumerState<SermonEditorScreen> {
                     onTap: () => _showWordGoalPicker(context, colors),
                   ),
                 Expanded(
-                  child: _initialized
-                      ? _buildInlineEditor(context, sermon, colors)
-                      : Center(
-                          child: CircularProgressIndicator(
-                            color: colors.accent,
+                  child: Row(
+                    children: [
+                      Expanded(
+                        key: const ValueKey('manuscript'),
+                        child: PageColumn(
+                          child: _initialized
+                              ? _buildInlineEditor(context, sermon, colors)
+                              : Center(
+                                  child: CircularProgressIndicator(
+                                    color: colors.accent,
+                                  ),
+                                ),
+                        ),
+                      ),
+                      if (_wide && _sideBible && _initialized)
+                        Container(
+                          width: 440,
+                          decoration: BoxDecoration(
+                            border: Border(
+                              left: BorderSide(color: colors.border),
+                            ),
+                          ),
+                          child: BibleReaderScreen(
+                            embedded: true,
+                            initialTranslation: _translation,
+                            onAddToSermon: _doInsertScripture,
                           ),
                         ),
+                    ],
+                  ),
                 ),
                 _buildKeyboardToolbar(context, colors),
               ],
@@ -1082,6 +1120,18 @@ class _SermonEditorScreenState extends ConsumerState<SermonEditorScreen> {
               ),
             ),
           ),
+          if (_wide)
+            IconButton(
+              tooltip: _sideBible ? 'Close the Bible' : 'Open the Bible',
+              onPressed: _openBibleReader,
+              icon: Icon(
+                _sideBible
+                    ? PhosphorIconsFill.bookOpenText
+                    : PhosphorIconsLight.bookOpenText,
+                size: 20,
+                color: _sideBible ? colors.accent : colors.textSecondary,
+              ),
+            ),
           const SizedBox(width: 6),
           // ── Status badge ──────────────────────────────────────────────────────
           _buildStatusBadge(context, sermon, colors),
@@ -2634,7 +2684,16 @@ class _SermonEditorScreenState extends ConsumerState<SermonEditorScreen> {
           throw const FormatException('Could not read that file');
         }
         if (ext == 'pdf') {
-          text = await ReadPdfText.getPDFtext(path);
+          if (defaultTargetPlatform == TargetPlatform.windows) {
+            // read_pdf_text has no Windows version either.
+            final doc = syncfusion_pdf.PdfDocument(
+              inputBytes: await File(path).readAsBytes(),
+            );
+            text = syncfusion_pdf.PdfTextExtractor(doc).extractText();
+            doc.dispose();
+          } else {
+            text = await ReadPdfText.getPDFtext(path);
+          }
         } else if (ext == 'docx') {
           final bytes = await File(path).readAsBytes();
           text = docxToText(bytes);

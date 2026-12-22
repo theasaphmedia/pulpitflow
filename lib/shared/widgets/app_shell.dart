@@ -8,6 +8,18 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../core/theme/app_theme.dart';
 import '../state/profile_provider.dart';
 import '../state/theme_provider.dart';
+import 'desktop_frame.dart';
+import 'wide_layout.dart';
+
+/// Branch index, icon, active icon and label for each destination. Ideas
+/// (branch 4) is reached from Home and the sermon list.
+const _tabs = [
+  (0, PhosphorIconsLight.house, PhosphorIconsFill.house, 'Home'),
+  (1, PhosphorIconsLight.notebook, PhosphorIconsFill.notebook, 'Sermons'),
+  (2, PhosphorIconsLight.bookOpenText, PhosphorIconsFill.bookOpenText, 'Bible'),
+  (3, PhosphorIconsLight.translate, PhosphorIconsFill.translate, 'Study'),
+  (5, PhosphorIconsLight.user, PhosphorIconsFill.user, 'You'),
+];
 
 /// Root scaffold for the 6 main destinations of the app, wired in as a
 /// [StatefulShellRoute] in app_router.dart.
@@ -78,6 +90,24 @@ class _AppShellState extends ConsumerState<AppShell> {
     // Members don't write sermons, so their bar has no Sermons tab.
     final member = ref.watch(profileProvider).value?.isMember ?? false;
 
+    // Desktop windows have room for a menu that never hides, Home included.
+    if (MediaQuery.sizeOf(context).width >= kWideLayout) {
+      const paths = [
+        '/',
+        '/sermons',
+        '/bible',
+        '/word-study',
+        '/idea-bank',
+        '/profile',
+      ];
+      return Scaffold(
+        body: DesktopFrame(
+          path: paths[widget.navigationShell.currentIndex],
+          child: widget.navigationShell,
+        ),
+      );
+    }
+
     return Scaffold(
       body: NotificationListener<ScrollNotification>(
         onNotification: _onScrollNotification,
@@ -103,38 +133,7 @@ class _AppShellState extends ConsumerState<AppShell> {
                     // Ideas (branch 4) is reached from Home and the
                     // sermon list; five labelled tabs read better than six
                     // icon-only ones on a 360 dp phone.
-                    for (final (index, icon, activeIcon, label) in const [
-                      (
-                        0,
-                        PhosphorIconsLight.house,
-                        PhosphorIconsFill.house,
-                        'Home',
-                      ),
-                      (
-                        1,
-                        PhosphorIconsLight.notebook,
-                        PhosphorIconsFill.notebook,
-                        'Sermons',
-                      ),
-                      (
-                        2,
-                        PhosphorIconsLight.bookOpenText,
-                        PhosphorIconsFill.bookOpenText,
-                        'Bible',
-                      ),
-                      (
-                        3,
-                        PhosphorIconsLight.translate,
-                        PhosphorIconsFill.translate,
-                        'Study',
-                      ),
-                      (
-                        5,
-                        PhosphorIconsLight.user,
-                        PhosphorIconsFill.user,
-                        'You',
-                      ),
-                    ])
+                    for (final (index, icon, activeIcon, label) in _tabs)
                       if (!(member && index == 1))
                         _NavItem(
                           icon: icon,

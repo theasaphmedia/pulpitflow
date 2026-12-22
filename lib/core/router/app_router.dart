@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -8,7 +8,6 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../features/auth/screens/auth_screen.dart';
 import '../../features/bible/screens/bible_reader_screen.dart';
 import '../../features/church/screens/church_hub_screen.dart';
-import '../../features/church/screens/chat_screen.dart';
 import '../../features/church/screens/church_setup_screen.dart';
 import '../../features/church/screens/clips_screen.dart';
 import '../../features/church/screens/community_screen.dart';
@@ -30,6 +29,8 @@ import '../../features/splash/splash_screen.dart';
 import '../../features/word_study/screens/word_study_screen.dart';
 import '../../shared/state/onboarding_provider.dart';
 import '../../shared/widgets/app_shell.dart';
+import '../../shared/widgets/desktop_frame.dart';
+import '../../shared/widgets/wide_layout.dart';
 import '../preview.dart';
 import 'transitions.dart';
 
@@ -123,7 +124,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         pageBuilder: (context, state) => fadeScalePage(
           context: context,
           state: state,
-          child: const AuthScreen(),
+          child: const PageColumn(maxWidth: 520, child: AuthScreen()),
         ),
       ),
       GoRoute(
@@ -131,7 +132,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         pageBuilder: (context, state) => fadeScalePage(
           context: context,
           state: state,
-          child: const OnboardingScreen(),
+          child: const PageColumn(maxWidth: 520, child: OnboardingScreen()),
         ),
       ),
       // ── Bottom-nav shell ────────────────────────────────────────────────
@@ -157,7 +158,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             routes: [
               GoRoute(
                 path: '/sermons',
-                builder: (context, state) => const SermonListScreen(),
+                builder: (context, state) =>
+                    const PageColumn(child: SermonListScreen()),
               ),
             ],
           ),
@@ -175,7 +177,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
                 path: '/word-study',
                 builder: (context, state) {
                   final word = state.uri.queryParameters['word'];
-                  return WordStudyScreen(initialWord: word);
+                  return PageColumn(child: WordStudyScreen(initialWord: word));
                 },
               ),
             ],
@@ -184,7 +186,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             routes: [
               GoRoute(
                 path: '/idea-bank',
-                builder: (context, state) => const IdeaBankScreen(),
+                builder: (context, state) =>
+                    const PageColumn(child: IdeaBankScreen()),
               ),
             ],
           ),
@@ -192,7 +195,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             routes: [
               GoRoute(
                 path: '/profile',
-                builder: (context, state) => const ProfileScreen(),
+                builder: (context, state) =>
+                    const PageColumn(child: ProfileScreen()),
               ),
             ],
           ),
@@ -206,6 +210,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           return slideRightPage(
             context: context,
             state: state,
+            menu: false,
             child: SermonEditorScreen(
               sermonId: id,
               highlightBlockId: highlightBlock,
@@ -284,7 +289,14 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         pageBuilder: (context, state) => slideUpPage(
           context: context,
           state: state,
-          child: const ClipsScreen(),
+          child: const DesktopFrame(
+            path: '/church/clips',
+            child: PageColumn(
+              maxWidth: 480,
+              background: Colors.black,
+              child: ClipsScreen(),
+            ),
+          ),
         ),
       ),
       GoRoute(
@@ -292,6 +304,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         pageBuilder: (context, state) => slideRightPage(
           context: context,
           state: state,
+          maxWidth: double.infinity,
           child: const CommunityScreen(),
         ),
       ),
@@ -300,7 +313,8 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         pageBuilder: (context, state) => slideRightPage(
           context: context,
           state: state,
-          child: ChatScreen(groupId: state.pathParameters['groupId']!),
+          maxWidth: double.infinity,
+          child: CommunityScreen(groupId: state.pathParameters['groupId']!),
         ),
       ),
       GoRoute(
@@ -310,10 +324,12 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           return slideUpPage(
             context: context,
             state: state,
-            child: ListenScreen(
-              code: (q['code'] ?? '').toUpperCase(),
-              sermonTitle: q['title'],
-              churchName: q['church'],
+            child: PageColumn(
+              child: ListenScreen(
+                code: (q['code'] ?? '').toUpperCase(),
+                sermonTitle: q['title'],
+                churchName: q['church'],
+              ),
             ),
           );
         },

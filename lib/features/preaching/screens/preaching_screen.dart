@@ -7,6 +7,7 @@ import 'package:flutter_animate/flutter_animate.dart';
 import 'package:go_router/go_router.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 import 'package:share_plus/share_plus.dart';
+import '../../../core/share_origin.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
@@ -1661,6 +1662,7 @@ class _PreachingScreenState extends ConsumerState<PreachingScreen> {
                                   HapticFeedback.lightImpact();
                                   SharePlus.instance.share(
                                     ShareParams(
+                                      sharePositionOrigin: shareOrigin(),
                                       text:
                                           'Connect to the sermon projection: '
                                           '${buildProjectionJoinLink(_sessionCode)}',

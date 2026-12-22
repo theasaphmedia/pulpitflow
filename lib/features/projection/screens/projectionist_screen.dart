@@ -8,6 +8,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../core/full_screen.dart';
+import '../../../shared/widgets/wide_layout.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../data/models/scripture_model.dart';
 import '../../../data/services/bible_api_service.dart';
@@ -169,7 +171,7 @@ class _ProjectionistScreenState extends ConsumerState<ProjectionistScreen> {
       body: AnimatedSwitcher(
         duration: const Duration(milliseconds: 400),
         child: _phase == _Phase.enterCode
-            ? _buildCodeEntry(colors)
+            ? PageColumn(maxWidth: 520, child: _buildCodeEntry(colors))
             : _buildDisplay(colors),
       ),
     );
@@ -241,7 +243,8 @@ class _ProjectionistScreenState extends ConsumerState<ProjectionistScreen> {
               alignment: Alignment.centerLeft,
               child: Text(
                 'On the preacher’s phone, open Preach and tap Project to Screen. '
-                'Type the six-letter code it shows.',
+                'Type the six-letter code it shows.'
+                '${FullScreen.supported ? ' Press F11 to fill the screen and Esc to come back.' : ''}',
                 style: PulpitType.label(colors),
               ),
             ),
