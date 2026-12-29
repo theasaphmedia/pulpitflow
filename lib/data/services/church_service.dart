@@ -1,3 +1,4 @@
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/preview.dart';
@@ -12,7 +13,16 @@ class ChurchService {
 
   static final _code = RegExp(r'^[A-Za-z0-9]{6}$');
 
-  /// The church the signed-in user belongs to (their first, for now).
+  static const _openKey = 'openChurch';
+
+  /// Makes [churchId] the one this person sees, when they belong to several.
+  Future<void> open(String churchId) async {
+    if (kPulpitPreview) return _preview.open(churchId);
+    await (await SharedPreferences.getInstance()).setString(_openKey, churchId);
+  }
+
+  /// The church the signed-in user has open: the one they chose, or the
+  /// first they joined.
   Future<MyChurch?> myChurch() async {
     if (kPulpitPreview) return _preview.mine;
     final uid = _uid;
@@ -22,15 +32,24 @@ class ChurchService {
         .select('role, churches(*)')
         .eq('user_id', uid)
         .order('joined_at')
-        .limit(1);
-    if (rows.isEmpty) return null;
-    final row = rows.first;
-    final church = row['churches'] as Map<String, dynamic>?;
-    if (church == null) return null;
-    final count = await memberCount(church['id'] as String);
+        .limit(50);
+    final all = [
+      for (final r in rows)
+        if (r['churches'] case final Map<String, dynamic> church)
+          MyChurch(
+            church: Church.fromSupabase(church),
+            role: ChurchRole.parse(r['role'] as String?),
+          ),
+    ];
+    if (all.isEmpty) return null;
+    final chosen = (await SharedPreferences.getInstance()).getString(_openKey);
+    final open = pickOpen(all, chosen);
     return MyChurch(
-      church: Church.fromSupabase(church, memberCount: count),
-      role: ChurchRole.parse(row['role'] as String?),
+      church: open.church.copyWith(
+        memberCount: await memberCount(open.church.id),
+      ),
+      role: open.role,
+      others: open.others,
     );
   }
 
@@ -113,6 +132,7 @@ class ChurchService {
     };
     if (kPulpitPreview) return _preview.create(fields);
     final row = await _client.from('churches').insert(fields).select().single();
+    await open(row['id'] as String);
     return Church.fromSupabase(row, memberCount: 1);
   }
 
@@ -142,10 +162,50 @@ class ChurchService {
       'church_id': church.id,
       'display_name': displayName,
     });
+    await open(church.id);
+  }
+
+  /// Up to 30 churches within 100 km that have put themselves on the map,
+  /// nearest first. The position is used for this search and never kept.
+  Future<List<(Church, double)>> near(double latitude, double longitude) async {
+    if (kPulpitPreview) return _preview.near();
+    final rows =
+        await _client.rpc(
+              'churches_near',
+              params: {'p_lat': latitude, 'p_lng': longitude},
+            )
+            as List;
+    return [
+      for (final r in rows.cast<Map<String, dynamic>>())
+        (
+          Church.fromSupabase(
+            r['church'] as Map<String, dynamic>,
+            memberCount: (r['members'] as num?)?.toInt(),
+          ),
+          (r['distance_km'] as num).toDouble(),
+        ),
+    ];
+  }
+
+  /// Puts a church on the map, or takes it off with nulls.
+  Future<void> setLocation(
+    String churchId,
+    double? latitude,
+    double? longitude,
+  ) async {
+    if (kPulpitPreview) {
+      return _preview.locate(churchId, latitude, longitude);
+    }
+    await _client
+        .from('churches')
+        .update({'latitude': latitude, 'longitude': longitude})
+        .eq('id', churchId)
+        .select('id')
+        .single();
   }
 
   Future<void> leave(String churchId) async {
-    if (kPulpitPreview) return _preview.leave();
+    if (kPulpitPreview) return _preview.leave(churchId);
     final uid = _uid;
     if (uid == null) return;
     await _client
@@ -175,9 +235,59 @@ class ChurchService {
   }
 
   void previewVerify(String churchId, bool on) => _preview.verify(churchId, on);
+  List<Church> get previewAll => List.unmodifiable(_preview._all);
+  void previewParent(String churchId, String? parentId) => _preview.replace(
+    churchId,
+    (c) => _with(
+      c,
+      parentId: parentId,
+      latitude: c.latitude,
+      longitude: c.longitude,
+    ),
+  );
 
   final _preview = _PreviewChurches();
 }
+
+/// The church to show out of [all]: the [chosen] one if they still belong to
+/// it, otherwise the first. The rest go in its `others`.
+MyChurch pickOpen(List<MyChurch> all, String? chosen) {
+  final open = all.firstWhere(
+    (m) => m.church.id == chosen,
+    orElse: () => all.first,
+  );
+  return MyChurch(
+    church: open.church,
+    role: open.role,
+    others: [
+      for (final m in all)
+        if (m.church.id != open.church.id) m,
+    ],
+  );
+}
+
+/// [c] with the links copyWith leaves alone.
+Church _with(
+  Church c, {
+  required String? parentId,
+  required double? latitude,
+  required double? longitude,
+}) => Church(
+  id: c.id,
+  name: c.name,
+  joinCode: c.joinCode,
+  city: c.city,
+  country: c.country,
+  denomination: c.denomination,
+  about: c.about,
+  serviceTimes: c.serviceTimes,
+  createdBy: c.createdBy,
+  memberCount: c.memberCount,
+  verified: c.verified,
+  parentId: parentId,
+  latitude: latitude,
+  longitude: longitude,
+);
 
 /// In-memory churches for design preview builds only.
 class _PreviewChurches {
@@ -217,9 +327,55 @@ class _PreviewChurches {
       createdBy: 'other',
       memberCount: 340,
     ),
+    const Church(
+      id: 'c4',
+      name: 'Grace Chapel, Ikorodu',
+      joinCode: 'GRK3TN',
+      city: 'Lagos',
+      country: 'Nigeria',
+      denomination: 'Pentecostal',
+      createdBy: 'other',
+      memberCount: 97,
+      parentId: 'c1',
+    ),
   ];
-  MyChurch? mine;
+
+  /// Churches the preview's person belongs to, in the order they joined.
+  final Map<String, ChurchRole> _joined = {};
+  String? _open;
   final Map<String, ChurchRole> _roles = {};
+
+  MyChurch? get mine {
+    final all = [
+      for (final e in _joined.entries)
+        MyChurch(church: _all.firstWhere((c) => c.id == e.key), role: e.value),
+    ];
+    return all.isEmpty ? null : pickOpen(all, _open);
+  }
+
+  void open(String id) => _open = id;
+
+  void replace(String id, Church Function(Church) change) {
+    final i = _all.indexWhere((c) => c.id == id);
+    if (i >= 0) _all[i] = change(_all[i]);
+  }
+
+  void locate(String id, double? latitude, double? longitude) => replace(
+    id,
+    (c) => _with(
+      c,
+      parentId: c.parentId,
+      latitude: latitude,
+      longitude: longitude,
+    ),
+  );
+
+  List<(Church, double)> near() => [
+    (_all[0], 0.8),
+    for (final c in _all)
+      if (c.id != 'c1' && c.createdBy == 'preview-user' && c.onMap) (c, 1.4),
+    (_all[3], 12.6),
+  ];
 
   List<Church> search(String q) {
     final l = q.toLowerCase();
@@ -246,18 +402,13 @@ class _PreviewChurches {
       memberCount: 1,
     );
     _all.add(c);
-    mine = MyChurch(church: c, role: ChurchRole.owner);
+    _joined[c.id] = ChurchRole.owner;
+    _open = c.id;
     return c;
   }
 
-  void verify(String id, bool on) {
-    final i = _all.indexWhere((x) => x.id == id);
-    if (i < 0) return;
-    _all[i] = _all[i].copyWith(verified: on);
-    if (mine?.church.id == id) {
-      mine = MyChurch(church: _all[i], role: mine!.role);
-    }
-  }
+  void verify(String id, bool on) =>
+      replace(id, (c) => c.copyWith(verified: on));
 
   Church update(Church c) {
     final i = _all.indexWhere((x) => x.id == c.id);
@@ -265,13 +416,15 @@ class _PreviewChurches {
       if (changesIdentity(_all[i], c)) c = c.copyWith(verified: false);
       _all[i] = c;
     }
-    if (mine?.church.id == c.id) mine = MyChurch(church: c, role: mine!.role);
     return c;
   }
 
-  void join(Church c) => mine = MyChurch(church: c, role: ChurchRole.member);
+  void join(Church c) {
+    _joined.putIfAbsent(c.id, () => ChurchRole.member);
+    _open = c.id;
+  }
 
-  void leave() => mine = null;
+  void leave(String id) => _joined.remove(id);
 
   List<ChurchMember> members(String churchId) {
     final now = DateTime.now();

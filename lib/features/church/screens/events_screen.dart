@@ -11,6 +11,7 @@ import '../../../shared/state/church_provider.dart';
 import '../../../shared/state/theme_provider.dart';
 import '../../../shared/widgets/brand.dart';
 import '../widgets/church_ui.dart';
+import '../widgets/plan_gate.dart';
 
 /// "Sat, Jan 3, 8:00 AM", in the reader's own language and clock.
 String eventWhen(BuildContext context, DateTime at) => DateFormat.MMMEd(
@@ -101,10 +102,15 @@ class EventsScreen extends ConsumerWidget {
               if (leads)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-                  child: churchPrimaryButton(
-                    c,
-                    'Add an Event',
-                    () => context.push('/church/events/edit'),
+                  child: PlanGate(
+                    colors: c,
+                    mine: mine,
+                    needed: 'add events',
+                    child: churchPrimaryButton(
+                      c,
+                      'Add an Event',
+                      () => context.push('/church/events/edit'),
+                    ),
                   ),
                 ),
               ...events.when(

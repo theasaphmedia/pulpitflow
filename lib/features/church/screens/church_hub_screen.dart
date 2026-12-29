@@ -11,14 +11,17 @@ import '../../../data/models/church_model.dart';
 import '../../../data/models/verification_model.dart';
 import '../../../data/services/church_service.dart';
 import '../../../data/services/live_service.dart';
+import '../../../data/services/location_service.dart';
 import '../../../shared/state/church_provider.dart';
 import '../../../shared/state/profile_provider.dart';
 import '../../../shared/state/safety_provider.dart';
 import '../../../shared/state/theme_provider.dart';
 import '../../../shared/widgets/brand.dart';
+import '../widgets/church_switcher.dart';
 import '../widgets/live_now_card.dart';
 import '../widgets/church_ui.dart';
 import '../widgets/verified.dart';
+import 'church_plan_screen.dart';
 
 /// Your church: who it is, how to invite people, and its team.
 class ChurchHubScreen extends ConsumerWidget {
@@ -226,6 +229,10 @@ class _Hub extends ConsumerWidget {
     final live = ref.watch(churchLiveProvider).value;
     final t = BlockTones.of(palette);
     final glow = LivingLight.tones(palette).glow;
+    final branches = ref.watch(branchInfoProvider).value;
+    final plan = mine.role.leads
+        ? ref.watch(churchPlanProvider(church.id)).value
+        : null;
     final details = [
       if (church.place.isNotEmpty) church.place,
       if (church.denomination?.isNotEmpty == true) church.denomination!,
@@ -236,6 +243,8 @@ class _Hub extends ConsumerWidget {
       onRefresh: () {
         ref.invalidate(reportsProvider);
         ref.invalidate(verificationProvider);
+        ref.invalidate(branchInfoProvider);
+        ref.invalidate(churchPlanProvider);
         return ref.read(myChurchProvider.notifier).refresh();
       },
       child: ListView(
@@ -260,7 +269,24 @@ class _Hub extends ConsumerWidget {
                   Expanded(
                     child: Text(
                       'YOUR CHURCH · ${mine.role.label.toUpperCase()}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                       style: PulpitType.eyebrow(colors.textSecondary),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Switch church',
+                    onPressed: () => showChurchSwitcher(
+                      context,
+                      ref,
+                      colors,
+                      mine,
+                      member: ref.read(profileProvider).value?.isMember ?? false,
+                    ),
+                    icon: Icon(
+                      PhosphorIconsLight.arrowsLeftRight,
+                      size: 22,
+                      color: colors.textPrimary,
                     ),
                   ),
                   if (mine.role.leads)
@@ -323,6 +349,17 @@ class _Hub extends ConsumerWidget {
                         color: LivingLight.inkSoft,
                       ),
                     ),
+                  if (branches?.main case final main?) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      'A branch of ${main.name}',
+                      style: PulpitFonts.inter(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: LivingLight.ink,
+                      ),
+                    ),
+                  ],
                   if (church.about?.isNotEmpty == true) ...[
                     const SizedBox(height: 14),
                     Text(
@@ -431,22 +468,44 @@ class _Hub extends ConsumerWidget {
               ],
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-            child: _HubTile(
+          for (final row in _pairs([
+            _HubTile(
               colors: colors,
               icon: PhosphorIconsLight.filmStrip,
               title: 'Clips',
-              body: mine.role.leads || mine.role == ChurchRole.media
-                  ? 'Post sermon moments and notices'
-                  : 'Sermon moments and notices',
+              body: 'Sermon moments',
               onTap: () => context.push('/church/clips'),
             ),
-          ),
-          if (mine.role.leads)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
-              child: _HubTile(
+            if (mine.role.leads || branches?.linked == true)
+              _HubTile(
+                colors: colors,
+                icon: PhosphorIconsLight.treeStructure,
+                title: 'Branches',
+                body: switch (branches) {
+                  final b? when b.requests.isNotEmpty =>
+                    b.requests.length == 1
+                        ? '1 church is asking'
+                        : '${b.requests.length} churches are asking',
+                  final b? when b.branches.isNotEmpty =>
+                    b.branches.length == 1
+                        ? '1 branch'
+                        : '${b.branches.length} branches',
+                  final b? when b.main != null => 'Your main church',
+                  _ => 'Your other churches',
+                },
+                onTap: () => context.push('/church/branches'),
+              ),
+            if (mine.role.leads) ...[
+              _HubTile(
+                colors: colors,
+                icon: PhosphorIconsLight.receipt,
+                title: 'Church Plan',
+                body: plan == null
+                    ? 'What’s switched on'
+                    : planLine(plan, DateTime.now()),
+                onTap: () => context.push('/church/plan'),
+              ),
+              _HubTile(
                 colors: colors,
                 icon: PhosphorIconsLight.flag,
                 title: 'Reports',
@@ -454,14 +513,24 @@ class _Hub extends ConsumerWidget {
                     .watch(reportsProvider(church.id))
                     .value
                     ?.length) {
-                  null => 'Posts your members report',
+                  null => 'Reported posts',
                   0 => 'Nothing to review',
                   1 => '1 post to review',
                   final n => '$n posts to review',
                 },
                 onTap: () => context.push('/church/reports'),
               ),
-            ),
+              if (!church.onMap && locationService.supported)
+                _HubTile(
+                  colors: colors,
+                  icon: PhosphorIconsLight.mapPin,
+                  title: 'Put Your Church on the Map',
+                  body: 'So people nearby can find it',
+                  onTap: () => context.push('/church/setup?edit=1'),
+                ),
+            ],
+          ]))
+            row,
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
             child: _InviteBlock(church: church, tones: t),
@@ -506,6 +575,26 @@ class _Hub extends ConsumerWidget {
       ),
     );
   }
+
+  /// Tiles two to a row, the last on its own when they're odd.
+  List<Widget> _pairs(List<Widget> tiles) => [
+    for (var i = 0; i < tiles.length; i += 2)
+      Padding(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+        child: i + 1 == tiles.length
+            ? tiles[i]
+            : IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Expanded(child: tiles[i]),
+                    const SizedBox(width: 12),
+                    Expanded(child: tiles[i + 1]),
+                  ],
+                ),
+              ),
+      ),
+  ];
 
   Future<void> _confirmLeave(
     BuildContext context,

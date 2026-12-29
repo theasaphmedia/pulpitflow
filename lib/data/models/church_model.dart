@@ -11,6 +11,9 @@ class Church {
     required this.createdBy,
     this.memberCount,
     this.verified = false,
+    this.parentId,
+    this.latitude,
+    this.longitude,
   });
 
   final String id;
@@ -28,6 +31,15 @@ class Church {
 
   /// PulpitFlow has checked that this is the church it says it is.
   final bool verified;
+
+  /// The main church this one is a branch of.
+  final String? parentId;
+
+  /// Where it meets, once its leaders have put it on the map.
+  final double? latitude;
+  final double? longitude;
+
+  bool get onMap => latitude != null && longitude != null;
 
   /// "Lagos, Nigeria", or whichever half is known.
   String get place => [
@@ -48,6 +60,9 @@ class Church {
         createdBy: row['created_by'] as String,
         memberCount: memberCount,
         verified: row['verified_at'] != null,
+        parentId: row['parent_id'] as String?,
+        latitude: (row['latitude'] as num?)?.toDouble(),
+        longitude: (row['longitude'] as num?)?.toDouble(),
       );
 
   Church copyWith({
@@ -71,6 +86,9 @@ class Church {
     createdBy: createdBy,
     memberCount: memberCount ?? this.memberCount,
     verified: verified ?? this.verified,
+    parentId: parentId,
+    latitude: latitude,
+    longitude: longitude,
   );
 }
 
@@ -118,9 +136,16 @@ class ChurchMember {
   );
 }
 
-/// The signed-in user's church and their place in it.
+/// The church the signed-in user has open, and their place in it.
 class MyChurch {
-  const MyChurch({required this.church, required this.role});
+  const MyChurch({
+    required this.church,
+    required this.role,
+    this.others = const [],
+  });
   final Church church;
   final ChurchRole role;
+
+  /// Other churches they belong to and can switch to.
+  final List<MyChurch> others;
 }

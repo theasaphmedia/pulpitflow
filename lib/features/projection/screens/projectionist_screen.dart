@@ -12,6 +12,7 @@ import '../../../core/full_screen.dart';
 import '../../../shared/widgets/wide_layout.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../data/services/preach_session_service.dart';
+import '../../../shared/state/church_provider.dart';
 import '../../../shared/state/theme_provider.dart';
 import '../../church/widgets/church_ui.dart';
 import '../media_desk.dart';
@@ -64,9 +65,32 @@ class _ProjectionistScreenState extends ConsumerState<ProjectionistScreen> {
     if (mounted) setState(() {});
   }
 
+  /// Why the desk's controls aren't open to this person, or null when they
+  /// are. Following the pastor by code is free for everyone. While we can't
+  /// tell, the desk stays open: a service never waits on a connection.
+  String? _deskClosed({bool watch = false}) {
+    final church = watch
+        ? ref.watch(myChurchProvider)
+        : ref.read(myChurchProvider);
+    if (church.isLoading || church.hasError) return null;
+    final mine = church.value;
+    if (mine == null) {
+      return 'Songs, notices and scripture listening are for a church’s team. '
+          'Sign in and join your church to use them.';
+    }
+    final plan = churchPlanProvider(mine.church.id);
+    if ((watch ? ref.watch(plan) : ref.read(plan)).value?.active ?? true) {
+      return null;
+    }
+    return 'Your church’s plan has ended, so songs, notices and scripture '
+        'listening are off. You can still show the pastor’s sermon here.';
+  }
+
   /// Wide windows open on the controls. A phone or tablet opens on the big
   /// screen, one tap from the controls.
-  _Phase get _openPhase => MediaQuery.sizeOf(context).width >= kWideLayout
+  _Phase get _openPhase =>
+      MediaQuery.sizeOf(context).width >= kWideLayout &&
+          _deskClosed() == null
       ? _Phase.desk
       : _Phase.display;
 
@@ -294,6 +318,7 @@ class _ProjectionistScreenState extends ConsumerState<ProjectionistScreen> {
   // ── Code entry ─────────────────────────────────────────────────────────────
 
   Widget _buildCodeEntry(PulpitColors colors) {
+    final closed = _deskClosed(watch: true);
     final mq = MediaQuery.of(context);
     return Container(
       key: const ValueKey('code_entry'),
@@ -460,15 +485,17 @@ class _ProjectionistScreenState extends ConsumerState<ProjectionistScreen> {
             ).animate().fadeIn(duration: 400.ms, delay: 250.ms),
 
             const SizedBox(height: 10),
-            churchSecondaryButton(
-              colors,
-              'Open the Desk Without a Code',
-              () => setState(() => _phase = _Phase.desk),
-            ),
+            if (closed == null)
+              churchSecondaryButton(
+                colors,
+                'Open the Desk Without a Code',
+                () => setState(() => _phase = _Phase.desk),
+              ),
             const SizedBox(height: 10),
             Text(
-              'For songs and notices before the sermon. You can connect to the '
-              'pastor from there.',
+              closed ??
+                  'For songs and notices before the sermon. You can connect to '
+                      'the pastor from there.',
               textAlign: TextAlign.center,
               style: PulpitType.caption(colors),
             ),
@@ -631,11 +658,12 @@ class _ProjectionistScreenState extends ConsumerState<ProjectionistScreen> {
                   ),
                 ),
               const SizedBox(width: 10),
-              TextButton.icon(
-                onPressed: () => setState(() => _phase = _Phase.desk),
-                icon: const Icon(Icons.tune_rounded, size: 18),
-                label: const Text('Controls'),
-              ),
+              if (_deskClosed(watch: true) == null)
+                TextButton.icon(
+                  onPressed: () => setState(() => _phase = _Phase.desk),
+                  icon: const Icon(Icons.tune_rounded, size: 18),
+                  label: const Text('Controls'),
+                ),
               const Spacer(),
               // Block progress
               if (_payload != null)

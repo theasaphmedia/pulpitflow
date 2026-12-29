@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
 import '../../core/theme/app_theme.dart';
+import '../state/notification_provider.dart';
 import '../state/profile_provider.dart';
 import '../state/theme_provider.dart';
 import 'wide_layout.dart';
@@ -165,6 +166,12 @@ class _DesktopMenu extends StatelessWidget {
         'YOU',
         const [
           (
+            '/notifications',
+            PhosphorIconsLight.bell,
+            PhosphorIconsFill.bell,
+            'Notifications',
+          ),
+          (
             '/profile',
             PhosphorIconsLight.user,
             PhosphorIconsFill.user,
@@ -243,10 +250,36 @@ class _DesktopMenu extends StatelessWidget {
                       ),
                     ),
                   ),
+                  if (to == '/notifications') _Unread(colors: colors),
                 ],
               ),
             ),
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// How many notifications are waiting.
+class _Unread extends ConsumerWidget {
+  const _Unread({required this.colors});
+
+  final PulpitColors colors;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final n = ref.watch(unreadProvider);
+    if (n == 0) return const SizedBox.shrink();
+    return Semantics(
+      label: '$n unread',
+      excludeSemantics: true,
+      child: Text(
+        n >= 50 ? '50+' : '$n',
+        style: PulpitFonts.inter(
+          fontSize: 13,
+          fontWeight: FontWeight.w700,
+          color: colors.accent,
         ),
       ),
     );

@@ -13,6 +13,7 @@ import '../../../shared/state/sermon_provider.dart';
 import '../../../shared/state/theme_provider.dart';
 import '../../../shared/widgets/brand.dart';
 import '../widgets/church_ui.dart';
+import '../widgets/plan_gate.dart';
 
 /// Where a pastor checks a plan drafted from a sermon ([sermonId]), writes
 /// one from nothing, or changes one already shared ([planId]).
@@ -238,6 +239,15 @@ class _PlanEditorScreenState extends ConsumerState<PlanEditorScreen> {
       );
     }
     final churchId = mine.church.id;
+    // Not once they've started: the save says so then, and keeps their work.
+    if (widget.planId == null && !_changed && !watchPlan(ref, churchId)) {
+      return planEndedPage(
+        context,
+        c,
+        eyebrow: 'Reading plans',
+        needed: 'make reading plans',
+      );
+    }
     if (!_fill(churchId)) {
       final plans = widget.planId == null
           ? null

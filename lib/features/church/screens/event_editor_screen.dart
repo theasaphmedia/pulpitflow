@@ -12,6 +12,7 @@ import '../../../shared/state/church_provider.dart';
 import '../../../shared/state/theme_provider.dart';
 import '../../../shared/widgets/brand.dart';
 import '../widgets/church_ui.dart';
+import '../widgets/plan_gate.dart';
 
 /// Add an event, or change one ([eventId]).
 class EventEditorScreen extends ConsumerStatefulWidget {
@@ -190,6 +191,10 @@ class _EventEditorScreenState extends ConsumerState<EventEditorScreen> {
       );
     }
     final churchId = mine.church.id;
+    // Not once they've started: the save says so then, and keeps their work.
+    if (widget.eventId == null && !_changed && !watchPlan(ref, churchId)) {
+      return planEndedPage(context, c, eyebrow: 'Events', needed: 'add events');
+    }
     if (!_fill(churchId)) {
       if (ref.watch(eventsProvider(churchId)).isLoading) return _waiting(c);
       return ChurchNotice(

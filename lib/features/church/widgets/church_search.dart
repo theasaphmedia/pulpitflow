@@ -148,7 +148,7 @@ class _ChurchSearchState extends State<ChurchSearch> {
           )
         else
           for (final church in _results)
-            _ChurchResult(
+            ChurchResult(
               colors: c,
               church: church,
               selected: church.id == widget.selectedId,
@@ -163,12 +163,15 @@ class _ChurchSearchState extends State<ChurchSearch> {
   }
 }
 
-class _ChurchResult extends StatelessWidget {
-  const _ChurchResult({
+/// A church someone can join, in search results and nearby.
+class ChurchResult extends StatelessWidget {
+  const ChurchResult({
+    super.key,
     required this.colors,
     required this.church,
-    required this.selected,
-    required this.actionLabel,
+    this.selected = false,
+    this.actionLabel = 'Join',
+    this.distance,
     required this.onTap,
   });
 
@@ -176,6 +179,9 @@ class _ChurchResult extends StatelessWidget {
   final Church church;
   final bool selected;
   final String actionLabel;
+
+  /// How far away it is, when that's known.
+  final String? distance;
   final VoidCallback onTap;
 
   @override
@@ -234,10 +240,14 @@ class _ChurchResult extends StatelessWidget {
                             style: PulpitType.caption(c),
                           ),
                         ],
-                        if (members != null) ...[
+                        if (members != null || distance != null) ...[
                           const SizedBox(height: 2),
                           Text(
-                            members == 1 ? '1 member' : '$members members',
+                            [
+                              ?distance,
+                              if (members != null)
+                                members == 1 ? '1 member' : '$members members',
+                            ].join(' · '),
                             style: PulpitType.caption(c),
                           ),
                         ],

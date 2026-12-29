@@ -19,6 +19,7 @@ import '../../../shared/state/safety_provider.dart';
 import '../../../shared/state/theme_provider.dart';
 import '../widgets/safety_actions.dart';
 import '../widgets/church_ui.dart';
+import '../widgets/plan_gate.dart';
 
 /// Short videos from the user's church, one at a time, swiped upward.
 /// The lead pastor, preachers and media team can post.
@@ -115,8 +116,10 @@ class _ClipsScreenState extends ConsumerState<ClipsScreen> {
   Widget build(BuildContext context) {
     final c = PulpitColors.of(ref.watch(themeProvider));
     final mine = ref.watch(myChurchProvider).value;
-    final canPost =
+    final posts =
         mine != null && (mine.role.leads || mine.role == ChurchRole.media);
+    final planOver = posts && !watchPlan(ref, mine.church.id);
+    final canPost = posts && !planOver;
     final clips = mine == null
         ? null
         : ref.watch(clipsProvider(mine.church.id)).whenData((list) {
@@ -170,7 +173,10 @@ class _ClipsScreenState extends ConsumerState<ClipsScreen> {
                               title: canPost
                                   ? 'Post your first clip'
                                   : 'No clips yet',
-                              body: canPost
+                              body: planOver
+                                  ? 'Your church’s plan has ended. Renew it '
+                                        'to post clips.'
+                                  : canPost
                                   ? 'Share a sermon moment, a testimony or a '
                                         'notice, up to 3 minutes. Everyone '
                                         'at ${mine.church.name} can watch.'
@@ -179,6 +185,11 @@ class _ClipsScreenState extends ConsumerState<ClipsScreen> {
                                         'appear here.',
                               action: canPost
                                   ? ('Post a Clip', () => _post(mine))
+                                  : planOver && mine.role.leads
+                                  ? (
+                                      'See Your Plan',
+                                      () => context.push('/church/plan'),
+                                    )
                                   : null,
                             )
                           : Focus(
@@ -280,10 +291,16 @@ class _ClipsScreenState extends ConsumerState<ClipsScreen> {
                             color: Colors.white,
                           ),
                         ),
-                      if (canPost && clips?.value?.isNotEmpty == true)
+                      if (posts && clips?.value?.isNotEmpty == true)
                         IconButton(
                           tooltip: 'Post a clip',
-                          onPressed: () => _post(mine),
+                          onPressed: planOver
+                              ? () => churchSnack(
+                                  context,
+                                  'Your church’s plan has ended. Renew it to '
+                                  'post clips.',
+                                )
+                              : () => _post(mine),
                           icon: const Icon(
                             PhosphorIconsLight.plusCircle,
                             color: Colors.white,

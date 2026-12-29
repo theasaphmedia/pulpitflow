@@ -15,6 +15,7 @@ import '../../../data/models/sermon_model.dart';
 import '../../../data/services/bible_api_service.dart';
 import '../../../data/services/live_service.dart';
 import '../../../shared/state/church_provider.dart';
+import '../../../shared/state/notification_provider.dart';
 import '../../../shared/state/profile_provider.dart';
 import '../../../shared/state/sermon_provider.dart';
 import '../../../shared/state/days_with_god_provider.dart';
@@ -147,6 +148,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
       name: name,
       days: days,
       palette: theme.palette,
+      unread: ref.watch(unreadProvider),
     );
     final liveCard = showLive
         ? LiveNowCard(
@@ -307,8 +309,11 @@ class _Header extends StatelessWidget {
     required this.name,
     required this.days,
     required this.palette,
+    required this.unread,
   });
 
+  /// Notifications waiting.
+  final int unread;
   final PulpitColors colors;
   final String eyebrow;
   final String greeting;
@@ -350,9 +355,12 @@ class _Header extends StatelessWidget {
             const SizedBox(width: 4),
             _RoundIconButton(
               colors: colors,
-              icon: PhosphorIconsLight.gear,
-              label: 'Settings',
-              onTap: () => context.push('/settings'),
+              icon: PhosphorIconsLight.bell,
+              label: unread == 0
+                  ? 'Notifications'
+                  : 'Notifications, $unread unread',
+              dot: unread > 0,
+              onTap: () => context.push('/notifications'),
             ),
             const SizedBox(width: 8),
             _RoundIconButton(
@@ -822,12 +830,16 @@ class _RoundIconButton extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.onTap,
+    this.dot = false,
   });
 
   final PulpitColors colors;
   final IconData icon;
   final String label;
   final VoidCallback onTap;
+
+  /// A small mark for something new.
+  final bool dot;
 
   @override
   Widget build(BuildContext context) {
@@ -845,7 +857,26 @@ class _RoundIconButton extends StatelessWidget {
           child: SizedBox(
             width: 44,
             height: 44,
-            child: Icon(icon, size: 20, color: colors.textPrimary),
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Icon(icon, size: 20, color: colors.textPrimary),
+                if (dot)
+                  Positioned(
+                    top: 10,
+                    right: 10,
+                    child: Container(
+                      width: 9,
+                      height: 9,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: colors.accent,
+                        border: Border.all(color: colors.card, width: 1.5),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
         ),
       ),

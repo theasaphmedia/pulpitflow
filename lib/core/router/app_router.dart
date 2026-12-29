@@ -7,7 +7,9 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../features/auth/screens/auth_screen.dart';
 import '../../features/bible/screens/bible_reader_screen.dart';
+import '../../features/church/screens/branches_screen.dart';
 import '../../features/church/screens/church_hub_screen.dart';
+import '../../features/church/screens/church_plan_screen.dart';
 import '../../features/church/screens/church_reviews_screen.dart';
 import '../../features/church/screens/church_setup_screen.dart';
 import '../../features/church/screens/clips_screen.dart';
@@ -17,14 +19,18 @@ import '../../features/church/screens/event_editor_screen.dart';
 import '../../features/church/screens/event_screen.dart';
 import '../../features/church/screens/events_screen.dart';
 import '../../features/church/screens/give_screen.dart';
+import '../../features/church/screens/near_churches_screen.dart';
 import '../../features/church/screens/plan_day_screen.dart';
 import '../../features/church/screens/plan_editor_screen.dart';
 import '../../features/church/screens/plans_screen.dart';
 import '../../features/church/screens/listen_screen.dart';
+import '../../features/church/screens/team_plans_screen.dart';
 import '../../features/home/screens/home_screen.dart';
 import '../../features/ideas/screens/idea_bank_screen.dart';
 import '../../features/library/screens/concordance_screen.dart';
 import '../../features/library/screens/votd_history_screen.dart';
+import '../../features/notifications/notification_settings_screen.dart';
+import '../../features/notifications/notifications_screen.dart';
 import '../../features/onboarding/screens/onboarding_screen.dart';
 import '../../features/sermons/screens/sermon_list_screen.dart';
 import '../../features/editor/screens/sermon_editor_screen.dart';
@@ -33,6 +39,7 @@ import '../../features/profile/screens/profile_screen.dart';
 import '../../features/projection/screens/projectionist_screen.dart';
 import '../../features/settings/screens/blocked_people_screen.dart';
 import '../../features/settings/screens/delete_account_screen.dart';
+import '../../features/settings/screens/partners_screen.dart';
 import '../../features/settings/screens/settings_screen.dart';
 import '../../features/church/screens/reports_screen.dart';
 import '../../features/church/screens/verify_church_screen.dart';
@@ -325,6 +332,62 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           context: context,
           state: state,
           child: const ChurchReviewsScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/settings/church-plans',
+        pageBuilder: (context, state) => slideRightPage(
+          context: context,
+          state: state,
+          child: const TeamPlansScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/settings/notifications',
+        pageBuilder: (context, state) => slideRightPage(
+          context: context,
+          state: state,
+          child: const NotificationSettingsScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/settings/partners',
+        pageBuilder: (context, state) => slideRightPage(
+          context: context,
+          state: state,
+          child: const PartnersScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/notifications',
+        pageBuilder: (context, state) => slideRightPage(
+          context: context,
+          state: state,
+          child: const NotificationsScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/church/branches',
+        pageBuilder: (context, state) => slideRightPage(
+          context: context,
+          state: state,
+          child: const BranchesScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/church/plan',
+        pageBuilder: (context, state) => slideRightPage(
+          context: context,
+          state: state,
+          child: const ChurchPlanScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/church/near',
+        pageBuilder: (context, state) => slideRightPage(
+          context: context,
+          state: state,
+          child: const NearChurchesScreen(),
         ),
       ),
       GoRoute(

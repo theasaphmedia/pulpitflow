@@ -2,6 +2,8 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../data/services/push_service.dart';
+
 final supabase = Supabase.instance.client;
 
 /// Custom URL scheme that the Supabase OAuth flow redirects back to after the
@@ -103,6 +105,9 @@ class AuthNotifier extends AsyncNotifier<User?> {
   }
 
   Future<void> signOut() async {
+    // While we still can: the next person on this phone mustn't get their
+    // notifications.
+    await pushService.forget();
     await supabase.auth.signOut();
     state = const AsyncData(null);
   }

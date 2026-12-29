@@ -51,6 +51,16 @@ dependencies:
   sherpa_onnx: ^2.0.4
   record: ^6.2.1
   crypto: ^3.0.8
+  firebase_core: ^5.1.0
+  firebase_messaging: ^17.0.1
+  geolocator: ^14.0.2
+
+# Phone-only packages with their Windows parts left out; each says why.
+dependency_overrides:
+  firebase_core:
+    path: packages/firebase_core
+  geolocator_windows:
+    path: packages/geolocator_windows
 
 dev_dependencies:
   flutter_test:

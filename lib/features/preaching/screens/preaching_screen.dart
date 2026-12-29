@@ -27,6 +27,7 @@ import '../../../shared/widgets/brand.dart';
 import '../../bible/screens/bible_reader_screen.dart';
 import '../../bible/widgets/scripture_overlay.dart';
 import '../../church/widgets/live_now_card.dart';
+import '../../church/widgets/plan_gate.dart';
 
 class PreachingScreen extends ConsumerStatefulWidget {
   final String sermonId;
@@ -987,6 +988,25 @@ class _PreachingScreenState extends ConsumerState<PreachingScreen> {
   ) {
     final MyChurch? mine = ref.read(myChurchProvider).value;
     if (mine == null || !mine.role.leads) return const SizedBox.shrink();
+    return Consumer(
+      builder: (context, ref, _) => _liveToChurchContent(
+        sermon,
+        colors,
+        setSheet,
+        mine,
+        // A service that's already live is never cut short.
+        _liveToChurch || watchPlan(ref, mine.church.id),
+      ),
+    );
+  }
+
+  Widget _liveToChurchContent(
+    Sermon sermon,
+    PulpitColors colors,
+    StateSetter setSheet,
+    MyChurch mine,
+    bool planOn,
+  ) {
     final name = mine.church.name;
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
@@ -1028,11 +1048,13 @@ class _PreachingScreenState extends ConsumerState<PreachingScreen> {
                   child: Switch(
                     value: _liveToChurch,
                     activeThumbColor: kLiveEmber,
-                    onChanged: (on) async {
-                      HapticFeedback.selectionClick();
-                      await _setLiveToChurch(on, sermon, mine);
-                      setSheet(() {});
-                    },
+                    onChanged: !planOn
+                        ? null
+                        : (on) async {
+                            HapticFeedback.selectionClick();
+                            await _setLiveToChurch(on, sermon, mine);
+                            setSheet(() {});
+                          },
                   ),
                 ),
               ],
@@ -1041,7 +1063,10 @@ class _PreachingScreenState extends ConsumerState<PreachingScreen> {
             Padding(
               padding: const EdgeInsets.only(right: 8),
               child: Text(
-                _liveToChurch
+                !planOn
+                    ? 'Your church’s plan has ended. Renew it from your '
+                          'church page to go live again.'
+                    : _liveToChurch
                     ? 'Your members can follow along from Home. Scripture and '
                           'points appear on their phones as you reach them.'
                     : 'Members see a Live Now card and follow along on their '

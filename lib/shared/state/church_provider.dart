@@ -5,14 +5,18 @@ import '../../data/models/church_model.dart';
 import '../../data/models/event_model.dart';
 import '../../data/models/giving_model.dart';
 import '../../data/models/plan_model.dart';
+import '../../data/models/subscription_model.dart';
 import '../../data/models/verification_model.dart';
+import '../../data/services/branch_service.dart';
 import '../../data/services/church_service.dart';
 import '../../data/services/clip_service.dart';
 import '../../data/services/community_service.dart';
 import '../../data/services/event_service.dart';
 import '../../data/services/giving_service.dart';
 import '../../data/services/live_service.dart';
+import '../../data/services/partner_service.dart';
 import '../../data/services/plan_service.dart';
+import '../../data/services/subscription_service.dart';
 import '../../data/services/verification_service.dart';
 import 'auth_provider.dart';
 
@@ -34,6 +38,13 @@ class MyChurchNotifier extends AsyncNotifier<MyChurch?> {
     state = await AsyncValue.guard(churchService.myChurch);
     ref.invalidate(churchMembersProvider);
   }
+
+  /// Switches to another church this person belongs to.
+  Future<void> open(String churchId) async {
+    if (state.value?.church.id == churchId) return;
+    await churchService.open(churchId);
+    await refresh();
+  }
 }
 
 final myChurchProvider = AsyncNotifierProvider<MyChurchNotifier, MyChurch?>(
@@ -42,6 +53,37 @@ final myChurchProvider = AsyncNotifierProvider<MyChurchNotifier, MyChurch?>(
 
 final churchMembersProvider = FutureProvider.family<List<ChurchMember>, String>(
   (ref, churchId) => churchService.members(churchId),
+);
+
+/// Whether a church's plan is running. Anything that can't be checked counts
+/// as running, so a dropped connection never stops a service; the database
+/// has the last word.
+final churchPlanProvider = FutureProvider.family<ChurchPlanStatus, String>((
+  ref,
+  churchId,
+) {
+  ref.watch(currentUserProvider);
+  return subscriptionService.plan(churchId);
+});
+
+final planSettingsProvider = FutureProvider<PlanSettings>(
+  (ref) => subscriptionService.settings(),
+);
+
+/// Every church's plan, for the PulpitFlow team.
+final churchPlanListProvider = FutureProvider.autoDispose<List<ChurchPlanRow>>(
+  (ref) => subscriptionService.list(),
+);
+
+/// The open church's main church, branches and requests.
+final branchInfoProvider = FutureProvider<BranchInfo>((ref) async {
+  final church = ref.watch(myChurchProvider).value?.church;
+  if (church == null) return const BranchInfo();
+  return branchService.info(church);
+});
+
+final partnersProvider = FutureProvider<List<Partner>>(
+  (ref) => partnerService.list(),
 );
 
 /// The sermon being preached live in the user's church right now, if any.

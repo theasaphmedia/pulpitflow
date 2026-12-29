@@ -330,9 +330,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                               icon: Icons.verified_outlined,
                               title: 'Church Verification',
                               subtitle: 'Check churches that ask for a badge',
-                              last: true,
                               onTap: () =>
                                   context.push('/settings/church-reviews'),
+                            ),
+                            _divider(colors),
+                            _row(
+                              colors,
+                              icon: Icons.receipt_long_outlined,
+                              title: 'Church Plans',
+                              subtitle: 'Prices, trials and payments',
+                              last: true,
+                              onTap: () =>
+                                  context.push('/settings/church-plans'),
                             ),
                           ],
                         ),
@@ -344,6 +353,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                       _settingsCard(
                         colors,
                         children: [
+                          _row(
+                            colors,
+                            icon: Icons.notifications_none_rounded,
+                            title: 'Notifications',
+                            subtitle: 'Choose what your church tells you',
+                            onTap: () =>
+                                context.push('/settings/notifications'),
+                          ),
+                          _divider(colors),
                           _row(
                             colors,
                             icon: Icons.block_rounded,
@@ -378,6 +396,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             onTap: null,
                           ),
                           _divider(colors),
+                          if ((ref.watch(isReviewerProvider).value ?? false) ||
+                              (ref.watch(partnersProvider).value?.isNotEmpty ??
+                                  false)) ...[
+                            _row(
+                              colors,
+                              icon: Icons.handshake_outlined,
+                              title: 'Our Partners',
+                              subtitle: 'Who we build PulpitFlow with',
+                              onTap: () => context.push('/settings/partners'),
+                            ),
+                            _divider(colors),
+                          ],
                           _row(
                             colors,
                             icon: Icons.favorite_rounded,

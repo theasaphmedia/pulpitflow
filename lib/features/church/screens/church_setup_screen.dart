@@ -6,11 +6,13 @@ import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../data/models/verification_model.dart';
 import '../../../data/services/church_service.dart';
+import '../../../data/services/location_service.dart';
 import '../../../shared/state/church_provider.dart';
 import '../../../shared/state/profile_provider.dart';
 import '../../../shared/state/theme_provider.dart';
 import '../../../shared/widgets/brand.dart';
 import '../widgets/church_ui.dart';
+import '../widgets/map_spot.dart';
 
 /// Set up a church, or edit its details ([editing]).
 class ChurchSetupScreen extends ConsumerStatefulWidget {
@@ -187,6 +189,7 @@ class _ChurchSetupScreenState extends ConsumerState<ChurchSetupScreen> {
   Widget build(BuildContext context) {
     final colors = PulpitColors.of(ref.watch(themeProvider));
     final inset = MediaQuery.of(context).viewInsets.bottom;
+    final mine = ref.watch(myChurchProvider).value;
     return Scaffold(
       backgroundColor: colors.background,
       body: SafeArea(
@@ -296,6 +299,13 @@ class _ChurchSetupScreenState extends ConsumerState<ChurchSetupScreen> {
                     _save,
                     busy: _saving,
                   ),
+                  if (widget.editing && mine != null && mine.role.leads) ...[
+                    if (locationService.supported) ...[
+                      const SizedBox(height: 32),
+                      _label(colors, 'ON THE MAP'),
+                      MapSpot(colors: colors, church: mine.church),
+                    ],
+                  ],
                 ],
               ),
             ),

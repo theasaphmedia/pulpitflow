@@ -13,6 +13,7 @@ import '../../../shared/state/sermon_provider.dart';
 import '../../../shared/state/theme_provider.dart';
 import '../../../shared/widgets/brand.dart';
 import '../widgets/church_ui.dart';
+import '../widgets/plan_gate.dart';
 
 /// The reading plans a church's pastor has written from their sermons.
 /// Unlike a plan from a library, each one carries on from what was preached,
@@ -74,10 +75,15 @@ class PlansScreen extends ConsumerWidget {
               if (leads)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
-                  child: churchPrimaryButton(
-                    c,
-                    'Make a Plan',
-                    () => _choose(context, c),
+                  child: PlanGate(
+                    colors: c,
+                    mine: mine,
+                    needed: 'make reading plans',
+                    child: churchPrimaryButton(
+                      c,
+                      'Make a Plan',
+                      () => _choose(context, c),
+                    ),
                   ),
                 ),
               ...plans.when(
