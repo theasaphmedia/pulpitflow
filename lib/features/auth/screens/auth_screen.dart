@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import '../../../core/constants/app_links.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../shared/state/theme_provider.dart';
 import '../../../shared/state/auth_provider.dart';
@@ -293,7 +294,37 @@ class _AuthScreenState extends ConsumerState<AuthScreen> {
                   ],
                 ),
               ),
-              const SizedBox(height: 22),
+              const SizedBox(height: 12),
+              // Shown for both: Google makes a new account from either one.
+              Center(
+                child: TextButton(
+                  onPressed: () {
+                    HapticFeedback.lightImpact();
+                    openPrivacyPolicy(context);
+                  },
+                  child: Text.rich(
+                    TextSpan(
+                      children: [
+                        const TextSpan(text: 'How we handle your information: '),
+                        TextSpan(
+                          text: 'Privacy Policy',
+                          style: PulpitFonts.inter(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: colors.accent,
+                          ),
+                        ),
+                      ],
+                    ),
+                    textAlign: TextAlign.center,
+                    style: PulpitFonts.inter(
+                      fontSize: 13,
+                      color: colors.textSecondary,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 4),
               Center(
                 child: TextButton(
                   onPressed: () {

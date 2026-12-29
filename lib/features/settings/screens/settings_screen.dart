@@ -8,6 +8,7 @@ import 'package:go_router/go_router.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../core/constants/app_links.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../data/services/scripture_service.dart';
 import '../../../shared/widgets/brand.dart';
@@ -368,6 +369,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             title: 'Blocked People',
                             subtitle: 'See and unblock people you’ve hidden',
                             onTap: () => context.push('/settings/blocked'),
+                          ),
+                          _divider(colors),
+                          _row(
+                            colors,
+                            icon: Icons.privacy_tip_outlined,
+                            title: 'Privacy Policy',
+                            subtitle: 'What we collect and who can see it',
+                            onTap: () => openPrivacyPolicy(context),
                           ),
                           _divider(colors),
                           _row(
