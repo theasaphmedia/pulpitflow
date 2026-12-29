@@ -65,7 +65,6 @@ flutter:
     - .env
     - assets/
     - assets/lexicon/
-    - assets/speech/
   fonts:
     - family: CormorantGaramond
       fonts:

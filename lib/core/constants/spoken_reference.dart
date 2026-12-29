@@ -305,7 +305,13 @@ final Map<String, BibleBook> _said = () {
       out['$s$rest'] = b;
       // "Ephesian six" is what a dropped S sounds like.
       if (rest.endsWith('ians') ||
-          const {'romans', 'hebrews', 'proverbs'}.contains(rest)) {
+          const {
+            'romans',
+            'hebrews',
+            'proverbs',
+            'kings',
+            'chronicles',
+          }.contains(rest)) {
         out['$s${rest.substring(0, rest.length - 1)}'] = b;
       }
     }
@@ -375,17 +381,3 @@ int _distance(String a, String b) {
   }
   return row.last;
 }
-
-/// The words a speech recogniser should expect more than usual.
-List<String> get scriptureVocabulary => {
-  for (final name in _said.keys)
-    for (final word in name.split(' '))
-      if (word.length > 3 &&
-          !_ordinals.values.any((o) => o.contains(word)) &&
-          !const {'song', 'songs'}.contains(word))
-        word.toUpperCase(),
-  'JOB',
-  'CHAPTER',
-  'VERSE',
-  'VERSES',
-}.toList();

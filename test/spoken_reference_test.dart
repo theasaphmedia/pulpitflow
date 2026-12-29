@@ -43,6 +43,16 @@ final said = {
     'Ephesians 6:10-18',
     'Ecclesiastes 3:1',
   ],
+
+  // From a real sermon.
+  'Can you read with me one Chronicles chapter twelve verse thirty two': [
+    '1 Chronicles 12:32',
+  ],
+  'If you dare say I\'m there Genesis eight verse twenty two': ['Genesis 8:22'],
+  'Oh yes, can you check for me first king chapter twenty two verse one': [
+    '1 Kings 22:1',
+  ],
+  'but with God no wonder Psalm one forty four says what a lady': ['Psalm 144'],
 };
 
 void main() {
@@ -76,6 +86,9 @@ void main() {
       'romans chapter ninety',
       'verse five',
       'he had two sons and the first job three days later',
+      'He locked up James and did what',
+      'he took Peter and the church rose and did what? There was a record of '
+          'events he took James he killed Peter the church now pray',
     ]) {
       expect(heard(s), isEmpty, reason: s);
     }

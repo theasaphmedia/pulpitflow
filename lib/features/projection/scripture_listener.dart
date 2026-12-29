@@ -7,7 +7,6 @@ import 'dart:typed_data';
 import 'package:crypto/crypto.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -40,6 +39,9 @@ class ScriptureListener extends ChangeNotifier {
   final _recorder = AudioRecorder();
   StreamSubscription<Uint8List>? _sound;
   Isolate? _worker;
+
+  /// Samples sent to the worker and not yet turned into words.
+  int _waiting = 0;
   SendPort? _toWorker;
   ReceivePort? _fromWorker;
   Timer? _quiet;
@@ -56,6 +58,9 @@ class ScriptureListener extends ChangeNotifier {
 
   /// True after several seconds with no sound at all.
   bool silent = false;
+
+  /// True when this computer can't turn sound into words as fast as it comes.
+  bool behind = false;
   String? problem;
   List<InputDevice> microphones = const [];
   String? microphone;
@@ -116,7 +121,8 @@ class ScriptureListener extends ChangeNotifier {
     state = ListenState.starting;
     problem = null;
     words = '';
-    silent = false;
+    silent = behind = false;
+    _waiting = 0;
     _changed();
     try {
       await _startWorker();
@@ -161,11 +167,21 @@ class ScriptureListener extends ChangeNotifier {
     );
     _toWorker?.send(TransferableTypedData.fromList([samples]));
     final view = Int16List.sublistView(samples);
+    _waiting += view.length;
     var loudest = 0;
     for (var i = 0; i < view.length; i += 8) {
       loudest = max(loudest, view[i].abs());
     }
     if (loudest > 200) _waitForSound();
+  }
+
+  void _keepUp(int heard) {
+    _waiting -= heard;
+    // Shown at six seconds late, and cleared once it has caught up.
+    final late = _waiting > 16000 * (behind ? 2 : 6);
+    if (late == behind) return;
+    behind = late;
+    _changed();
   }
 
   void _waitForSound() {
@@ -190,6 +206,8 @@ class ScriptureListener extends ChangeNotifier {
           if (!ready.isCompleted) ready.complete();
         case (final String text, final bool done):
           _onWords(text, done);
+        case final int heard:
+          _keepUp(heard);
         default:
           // An error, or the worker ending by itself.
           if (!ready.isCompleted) {
@@ -201,11 +219,11 @@ class ScriptureListener extends ChangeNotifier {
     });
     _worker = await Isolate.spawn(
       _listen,
-      (port.sendPort, await _SpeechModel.prepare()),
+      (port.sendPort, (await _SpeechModel.folder()).path),
       onError: port.sendPort,
       onExit: port.sendPort,
     );
-    await ready.future.timeout(const Duration(seconds: 40));
+    await ready.future.timeout(const Duration(seconds: 90));
   }
 
   void _onWords(String text, bool done) {
@@ -286,49 +304,52 @@ class _NoMicrophone implements Exception {}
 
 // ── The speech model ────────────────────────────────────────────────────────
 
-/// An English speech recogniser that runs offline, downloaded once from its
-/// publisher (Apache 2.0). Each file is checked against its fingerprint.
+/// NVIDIA's Nemotron streaming recogniser for English, which runs offline.
+/// Downloaded once from its publisher (NVIDIA Open Model License) and each file
+/// checked against its fingerprint. Smaller ones were tried on a real sermon
+/// and missed most of the references.
 class _SpeechModel {
   static const _from =
-      'https://huggingface.co/csukuangfj/'
-      'sherpa-onnx-streaming-zipformer-en-2023-06-26/resolve/main';
+      'https://huggingface.co/csukuangfj2/'
+      'sherpa-onnx-nemotron-speech-streaming-en-0.6b-560ms-int8-2026-04-25/'
+      'resolve/main';
 
   static const _files = [
     (
-      name: 'encoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx',
-      bytes: 71083163,
+      name: 'encoder.int8.onnx',
+      bytes: 652916849,
       sha256:
-          '563fde436d16cf7607cf408cd6b30909819d03162652ef389c2450ced3f45ac1',
+          '7d932213491ad355c6e5576705dc3494731a52af87d7a1b954559340147909d8',
     ),
     (
-      name: 'decoder-epoch-99-avg-1-chunk-16-left-128.int8.onnx',
-      bytes: 1307236,
+      name: 'decoder.int8.onnx',
+      bytes: 7257753,
       sha256:
-          '98da299f471e38bb4e1a8df579b8cc9122d6039576a77e357b3c60f17dd83b02',
+          '0be9702c2f427a2b6bb241d298e0d3836a558de1f5b9fd3018f1cce6e2b3fa98',
     ),
     (
-      name: 'joiner-epoch-99-avg-1-chunk-16-left-128.int8.onnx',
-      bytes: 259335,
+      name: 'joiner.int8.onnx',
+      bytes: 1735862,
       sha256:
-          'd944208d660d67c8d72cd2acaeac971fa5ceb8c80e76c1968148846fedd6e297',
+          'a35eac38a22ebceb04d230ed7afe0d68f446ba6914a036b97f14fece95967e23',
     ),
     (
       name: 'tokens.txt',
-      bytes: 5048,
+      bytes: 8952,
       sha256:
-          '49e3c2646595fd907228b3c6787069658f67b17377c60aeb8619c4551b2316fb',
+          'dc0b4584ab2e4ddbf888425c076c61b736e7356a015250db7d307e6f1a8188ff',
     ),
   ];
 
   static int get bytes => _files.fold(0, (sum, f) => sum + f.bytes);
 
-  static Future<Directory> _folder() async {
+  static Future<Directory> folder() async {
     final support = await getApplicationSupportDirectory();
     return Directory('${support.path}/speech').create(recursive: true);
   }
 
   static Future<bool> ready() async {
-    final dir = await _folder();
+    final dir = await folder();
     for (final f in _files) {
       final file = File('${dir.path}/${f.name}');
       if (!await file.exists() || await file.length() != f.bytes) return false;
@@ -340,7 +361,7 @@ class _SpeechModel {
     CancelToken cancel,
     void Function(double) onProgress,
   ) async {
-    final dir = await _folder();
+    final dir = await folder();
     final dio = Dio();
     var before = 0;
     try {
@@ -348,14 +369,23 @@ class _SpeechModel {
         final file = File('${dir.path}/${f.name}');
         if (!await file.exists() || await file.length() != f.bytes) {
           final part = File('${file.path}.part');
-          await dio.download(
-            '$_from/${f.name}',
-            part.path,
-            cancelToken: cancel,
-            onReceiveProgress: (got, _) => onProgress((before + got) / bytes),
-          );
-          final print = await sha256.bind(part.openRead()).first;
-          if ('$print' != f.sha256) {
+          final have = await part.exists() ? await part.length() : 0;
+          if (have < f.bytes) {
+            // Carries on from where a broken download stopped.
+            await dio.download(
+              '$_from/${f.name}',
+              part.path,
+              cancelToken: cancel,
+              deleteOnError: false,
+              fileAccessMode: FileAccessMode.append,
+              options: Options(
+                headers: {if (have > 0) 'range': 'bytes=$have-'},
+              ),
+              onReceiveProgress: (got, _) =>
+                  onProgress((before + have + got) / bytes),
+            );
+          }
+          if (await _fingerprint(part.path) != f.sha256) {
             await part.delete();
             throw StateError('${f.name} arrived damaged');
           }
@@ -368,17 +398,10 @@ class _SpeechModel {
     }
   }
 
-  /// Writes the Bible names to listen out for, and returns the folder.
-  static Future<String> prepare() async {
-    final dir = await _folder();
-    await File(
-      '${dir.path}/names.txt',
-    ).writeAsString('${scriptureVocabulary.join('\n')}\n');
-    await File(
-      '${dir.path}/bpe.vocab',
-    ).writeAsString(await rootBundle.loadString('assets/speech/bpe.vocab'));
-    return dir.path;
-  }
+  /// Worked out on another thread, as the biggest file takes a while.
+  static Future<String> _fingerprint(String path) => Isolate.run(
+    () async => '${await sha256.bind(File(path).openRead()).first}',
+  );
 }
 
 /// Turns sound into words, away from the screen's own thread so the desk
@@ -386,24 +409,19 @@ class _SpeechModel {
 void _listen((SendPort, String) setup) {
   final (out, dir) = setup;
   sherpa.initBindings();
-  const kind = 'epoch-99-avg-1-chunk-16-left-128.int8.onnx';
   final recogniser = sherpa.OnlineRecognizer(
     sherpa.OnlineRecognizerConfig(
       model: sherpa.OnlineModelConfig(
         transducer: sherpa.OnlineTransducerModelConfig(
-          encoder: '$dir/encoder-$kind',
-          decoder: '$dir/decoder-$kind',
-          joiner: '$dir/joiner-$kind',
+          encoder: '$dir/encoder.int8.onnx',
+          decoder: '$dir/decoder.int8.onnx',
+          joiner: '$dir/joiner.int8.onnx',
         ),
         tokens: '$dir/tokens.txt',
-        numThreads: 2,
+        // More than four gains nothing, and the projector needs some too.
+        numThreads: (Platform.numberOfProcessors ~/ 2).clamp(2, 4),
         debug: false,
-        modelingUnit: 'bpe',
-        bpeVocab: '$dir/bpe.vocab',
       ),
-      decodingMethod: 'modified_beam_search',
-      hotwordsFile: '$dir/names.txt',
-      hotwordsScore: 1.5,
       rule2MinTrailingSilence: 1.0,
     ),
   );
@@ -432,5 +450,6 @@ void _listen((SendPort, String) setup) {
     if (text != last || (done && text.isNotEmpty)) out.send((text, done));
     last = done ? '' : text;
     if (done) recogniser.reset(stream);
+    out.send(pcm.length);
   });
 }

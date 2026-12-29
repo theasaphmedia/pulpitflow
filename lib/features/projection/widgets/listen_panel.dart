@@ -73,6 +73,8 @@ class ListenPanel extends StatelessWidget {
                     'Hears the references your pastor mentions. One '
                         '${ScriptureListener.setupSize} download, then it '
                         'works offline.',
+                  ListenState.settingUp when l.progress >= 0.999 =>
+                    'Checking the download…',
                   ListenState.settingUp =>
                     'Downloading… ${(l.progress * 100).round()}%',
                   _ =>
@@ -132,6 +134,7 @@ class ListenPanel extends StatelessWidget {
     final c = colors;
     final l = listener;
     final newest = heard.firstOrNull;
+    final trouble = l.silent || l.behind;
     return [
       Row(
         children: [
@@ -140,14 +143,20 @@ class ListenPanel extends StatelessWidget {
             height: 8,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: l.silent ? c.error : c.success,
+              color: trouble ? c.error : c.success,
             ),
           ),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
-              l.silent ? 'NO SOUND COMING IN' : 'LISTENING',
-              style: PulpitType.eyebrow(l.silent ? c.error : c.textSecondary),
+              l.silent
+                  ? 'NO SOUND COMING IN'
+                  : l.behind
+                  ? 'THIS COMPUTER CAN’T KEEP UP'
+                  : 'LISTENING',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: PulpitType.eyebrow(trouble ? c.error : c.textSecondary),
             ),
           ),
           if (l.microphones.length > 1)
