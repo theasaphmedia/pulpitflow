@@ -14,6 +14,7 @@ import '../../../shared/state/profile_provider.dart';
 import '../../../shared/state/theme_provider.dart';
 import '../../../shared/widgets/brand.dart';
 import '../../church/widgets/church_search.dart';
+import '../../church/widgets/verified.dart';
 
 class OnboardingScreen extends ConsumerStatefulWidget {
   const OnboardingScreen({super.key});
@@ -317,6 +318,16 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
                             () => _church = _church?.id == c.id ? null : c,
                           ),
                         ),
+                        if (_church?.verified == false) ...[
+                          const SizedBox(height: 8),
+                          UnverifiedNote(
+                            colors: colors,
+                            text:
+                                'We haven’t verified this church. Join if '
+                                'your pastor gave you its code or told you '
+                                'about it.',
+                          ),
+                        ],
                       ],
                     )
                   else

@@ -11,6 +11,7 @@ import '../../../shared/state/profile_provider.dart';
 import '../../../shared/state/theme_provider.dart';
 import '../../../shared/widgets/brand.dart';
 import '../widgets/church_search.dart';
+import '../widgets/verified.dart';
 
 class FindChurchScreen extends ConsumerStatefulWidget {
   const FindChurchScreen({super.key});
@@ -38,12 +39,27 @@ class _FindChurchScreenState extends ConsumerState<FindChurchScreen> {
             color: colors.textPrimary,
           ),
         ),
-        content: Text(
-          current != null && current.id != church.id
-              ? 'You’re part of ${current.name}. ${church.name} will be '
-                    'added alongside it.'
-              : 'Its team will see your name in the members list.',
-          style: PulpitType.label(colors),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              current != null && current.id != church.id
+                  ? 'You’re part of ${current.name}. ${church.name} will be '
+                        'added alongside it.'
+                  : 'Its team will see your name in the members list.',
+              style: PulpitType.label(colors),
+            ),
+            if (!church.verified) ...[
+              const SizedBox(height: 16),
+              UnverifiedNote(
+                colors: colors,
+                text:
+                    'We haven’t verified this church. Join if your pastor '
+                    'gave you its code or told you about it.',
+              ),
+            ],
+          ],
         ),
         actions: [
           TextButton(

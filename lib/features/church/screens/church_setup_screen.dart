@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../data/models/verification_model.dart';
 import '../../../data/services/church_service.dart';
 import '../../../shared/state/church_provider.dart';
 import '../../../shared/state/profile_provider.dart';
@@ -84,6 +85,26 @@ class _ChurchSetupScreenState extends ConsumerState<ChurchSetupScreen> {
       setState(() => _nameError = 'Enter your church’s name.');
       return;
     }
+    if (nameHasTick(name)) {
+      setState(() => _nameError = 'Take the tick out of the name.');
+      return;
+    }
+    final before = widget.editing
+        ? ref.read(myChurchProvider).value?.church
+        : null;
+    if (before != null &&
+        before.verified &&
+        changesIdentity(
+          before,
+          before.copyWith(
+            name: name,
+            city: _city.text.trim(),
+            country: _country.text.trim(),
+          ),
+        )) {
+      final ok = await _confirmLosingBadge();
+      if (!ok || !mounted) return;
+    }
     HapticFeedback.mediumImpact();
     setState(() {
       _saving = true;
@@ -113,6 +134,7 @@ class _ChurchSetupScreenState extends ConsumerState<ChurchSetupScreen> {
           serviceTimes: _times.text,
         );
       }
+      ref.invalidate(verificationProvider);
       await ref.read(myChurchProvider.notifier).refresh();
       if (!mounted) return;
       if (context.canPop()) {
@@ -129,6 +151,36 @@ class _ChurchSetupScreenState extends ConsumerState<ChurchSetupScreen> {
             'then try again.';
       });
     }
+  }
+
+  Future<bool> _confirmLosingBadge() async {
+    final c = PulpitColors.of(ref.read(themeProvider));
+    return await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            backgroundColor: c.surface,
+            title: Text(
+              'Your badge will come off',
+              style: PulpitType.title(c, size: 20),
+            ),
+            content: Text(
+              'We verified your church under its current name and place. '
+              'After this change, ask us to check it again.',
+              style: PulpitType.label(c),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: const Text('Go Back'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, true),
+                child: const Text('Save Anyway'),
+              ),
+            ],
+          ),
+        ) ??
+        false;
   }
 
   @override

@@ -14,6 +14,7 @@ import '../../../shared/state/church_provider.dart';
 import '../../../shared/state/theme_provider.dart';
 import '../../../shared/widgets/brand.dart';
 import '../widgets/church_ui.dart';
+import '../widgets/verified.dart';
 
 /// How to give to the user's church. Members copy bank details or open the
 /// church's own giving page; PulpitFlow never handles the money. The lead
@@ -107,6 +108,20 @@ class GiveScreen extends ConsumerWidget {
                                 'the page; the money goes straight to your '
                                 'church.'
                           : 'Ask your church office how to give for now.',
+                    ),
+                  if (list.isNotEmpty && !church.verified)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+                      child: UnverifiedNote(
+                        colors: c,
+                        text: owner
+                            ? 'Your church isn’t verified yet, so members see '
+                                  'a note here asking them to check these '
+                                  'details with you.'
+                            : 'We haven’t verified this church. Check these '
+                                  'details with your pastor in person before '
+                                  'you give.',
+                      ),
                     ),
                   for (final o in list)
                     Padding(

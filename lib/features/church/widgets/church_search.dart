@@ -7,6 +7,7 @@ import 'package:phosphor_flutter/phosphor_flutter.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../data/models/church_model.dart';
 import '../../../data/services/church_service.dart';
+import 'verified.dart';
 
 /// Search field plus results, for onboarding and the Find a Church screen.
 /// Finds by name, city or the church's six-letter code.
@@ -220,6 +221,10 @@ class _ChurchResult extends StatelessWidget {
                             color: c.textPrimary,
                           ),
                         ),
+                        if (church.verified) ...[
+                          const SizedBox(height: 4),
+                          VerifiedBadge(color: c.accent),
+                        ],
                         if (details.isNotEmpty) ...[
                           const SizedBox(height: 2),
                           Text(

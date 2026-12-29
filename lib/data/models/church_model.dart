@@ -10,6 +10,7 @@ class Church {
     this.serviceTimes,
     required this.createdBy,
     this.memberCount,
+    this.verified = false,
   });
 
   final String id;
@@ -24,6 +25,9 @@ class Church {
   final String? serviceTimes;
   final String createdBy;
   final int? memberCount;
+
+  /// PulpitFlow has checked that this is the church it says it is.
+  final bool verified;
 
   /// "Lagos, Nigeria", or whichever half is known.
   String get place => [
@@ -43,6 +47,7 @@ class Church {
         serviceTimes: row['service_times'] as String?,
         createdBy: row['created_by'] as String,
         memberCount: memberCount,
+        verified: row['verified_at'] != null,
       );
 
   Church copyWith({
@@ -53,6 +58,7 @@ class Church {
     String? about,
     String? serviceTimes,
     int? memberCount,
+    bool? verified,
   }) => Church(
     id: id,
     name: name ?? this.name,
@@ -64,6 +70,7 @@ class Church {
     serviceTimes: serviceTimes ?? this.serviceTimes,
     createdBy: createdBy,
     memberCount: memberCount ?? this.memberCount,
+    verified: verified ?? this.verified,
   );
 }
 

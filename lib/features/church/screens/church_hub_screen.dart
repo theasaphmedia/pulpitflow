@@ -8,6 +8,7 @@ import '../../../core/share_origin.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../data/models/church_model.dart';
+import '../../../data/models/verification_model.dart';
 import '../../../data/services/church_service.dart';
 import '../../../data/services/live_service.dart';
 import '../../../shared/state/church_provider.dart';
@@ -17,6 +18,7 @@ import '../../../shared/state/theme_provider.dart';
 import '../../../shared/widgets/brand.dart';
 import '../widgets/live_now_card.dart';
 import '../widgets/church_ui.dart';
+import '../widgets/verified.dart';
 
 /// Your church: who it is, how to invite people, and its team.
 class ChurchHubScreen extends ConsumerWidget {
@@ -233,6 +235,7 @@ class _Hub extends ConsumerWidget {
       color: colors.accent,
       onRefresh: () {
         ref.invalidate(reportsProvider);
+        ref.invalidate(verificationProvider);
         return ref.read(myChurchProvider.notifier).refresh();
       },
       child: ListView(
@@ -308,6 +311,18 @@ class _Hub extends ConsumerWidget {
                       color: LivingLight.ink,
                     ),
                   ),
+                  const SizedBox(height: 10),
+                  if (church.verified)
+                    VerifiedBadge(color: glow)
+                  else
+                    Text(
+                      'Not verified yet',
+                      style: PulpitFonts.inter(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: LivingLight.inkSoft,
+                      ),
+                    ),
                   if (church.about?.isNotEmpty == true) ...[
                     const SizedBox(height: 14),
                     Text(
@@ -345,6 +360,25 @@ class _Hub extends ConsumerWidget {
               ),
             ),
           ),
+          if (mine.role == ChurchRole.owner && !church.verified)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
+              child: _HubTile(
+                colors: colors,
+                icon: PhosphorIconsLight.sealCheck,
+                title: 'Get Verified',
+                body: switch (ref
+                    .watch(verificationProvider(church.id))
+                    .value
+                    ?.status) {
+                  VerificationStatus.pending => 'We’re checking your church',
+                  VerificationStatus.declined => 'We need something from you',
+                  VerificationStatus.changed => 'Your details need a new check',
+                  _ => 'Show people it’s really you',
+                },
+                onTap: () => context.push('/church/verify'),
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(20, 14, 20, 0),
             child: Row(

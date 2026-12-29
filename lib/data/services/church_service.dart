@@ -2,6 +2,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../core/preview.dart';
 import '../models/church_model.dart';
+import '../models/verification_model.dart';
 
 /// Churches and membership (tables from 20261222_churches_roles.sql).
 /// Preview builds keep everything in memory with sample churches.
@@ -74,6 +75,8 @@ class ChurchService {
         .from('churches')
         .select()
         .or('name.ilike.%$safe%,city.ilike.%$safe%')
+        // Checked churches first, so a copy can't sit above the real one.
+        .order('verified_at', ascending: false, nullsFirst: false)
         .order('name')
         .limit(20);
   }
@@ -171,6 +174,8 @@ class ChurchService {
         .eq('user_id', m.userId);
   }
 
+  void previewVerify(String churchId, bool on) => _preview.verify(churchId, on);
+
   final _preview = _PreviewChurches();
 }
 
@@ -190,6 +195,7 @@ class _PreviewChurches {
       serviceTimes: 'Sundays 8:00 and 10:30 · Wednesdays 6:00 pm',
       createdBy: 'preview-user',
       memberCount: 214,
+      verified: true,
     ),
     const Church(
       id: 'c2',
@@ -244,9 +250,21 @@ class _PreviewChurches {
     return c;
   }
 
+  void verify(String id, bool on) {
+    final i = _all.indexWhere((x) => x.id == id);
+    if (i < 0) return;
+    _all[i] = _all[i].copyWith(verified: on);
+    if (mine?.church.id == id) {
+      mine = MyChurch(church: _all[i], role: mine!.role);
+    }
+  }
+
   Church update(Church c) {
     final i = _all.indexWhere((x) => x.id == c.id);
-    if (i >= 0) _all[i] = c;
+    if (i >= 0) {
+      if (changesIdentity(_all[i], c)) c = c.copyWith(verified: false);
+      _all[i] = c;
+    }
     if (mine?.church.id == c.id) mine = MyChurch(church: c, role: mine!.role);
     return c;
   }

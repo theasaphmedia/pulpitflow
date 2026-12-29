@@ -5,6 +5,7 @@ import '../../data/models/church_model.dart';
 import '../../data/models/event_model.dart';
 import '../../data/models/giving_model.dart';
 import '../../data/models/plan_model.dart';
+import '../../data/models/verification_model.dart';
 import '../../data/services/church_service.dart';
 import '../../data/services/clip_service.dart';
 import '../../data/services/community_service.dart';
@@ -12,6 +13,7 @@ import '../../data/services/event_service.dart';
 import '../../data/services/giving_service.dart';
 import '../../data/services/live_service.dart';
 import '../../data/services/plan_service.dart';
+import '../../data/services/verification_service.dart';
 import 'auth_provider.dart';
 
 /// The signed-in user's church, or null if they haven't joined or set one up.
@@ -124,6 +126,34 @@ final planProgressProvider =
 /// How many people are reading each plan (leaders only).
 final planReadersProvider = FutureProvider.family<Map<String, int>, String>(
   (ref, churchId) => planService.readers(churchId),
+);
+
+/// Where a church's request for its badge stands (lead pastor only).
+final verificationProvider = FutureProvider.family<ChurchVerification, String>((
+  ref,
+  churchId,
+) async {
+  final v = await verificationService.status(churchId);
+  // The badge came while the app was open: bring in the church that has it.
+  final church = ref.mounted ? ref.read(myChurchProvider).value?.church : null;
+  if (v.status == VerificationStatus.approved &&
+      church?.id == churchId &&
+      church?.verified == false) {
+    await ref.read(myChurchProvider.notifier).refresh();
+  }
+  return v;
+});
+
+/// Whether the signed-in person checks churches for PulpitFlow.
+final isReviewerProvider = FutureProvider<bool>((ref) {
+  ref.watch(currentUserProvider);
+  return verificationService.isReviewer();
+});
+
+/// Churches waiting to be checked, then the ones already verified. Loaded
+/// afresh each time the page opens.
+final churchReviewsProvider = FutureProvider.autoDispose<List<ChurchReview>>(
+  (ref) => verificationService.reviewList(),
 );
 
 final eventsProvider = FutureProvider.family<List<ChurchEvent>, String>(

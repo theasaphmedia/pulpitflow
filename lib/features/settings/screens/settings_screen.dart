@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../data/services/scripture_service.dart';
 import '../../../shared/widgets/brand.dart';
+import '../../../shared/state/church_provider.dart';
 import '../../../shared/state/editor_font_provider.dart';
 import '../../../shared/state/sermon_provider.dart';
 import '../../../shared/state/theme_provider.dart';
@@ -318,6 +319,25 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                         ],
                       ),
                       const SizedBox(height: 20),
+
+                      if (ref.watch(isReviewerProvider).value ?? false) ...[
+                        const PulpitSectionHeader(title: 'PulpitFlow Team'),
+                        _settingsCard(
+                          colors,
+                          children: [
+                            _row(
+                              colors,
+                              icon: Icons.verified_outlined,
+                              title: 'Church Verification',
+                              subtitle: 'Check churches that ask for a badge',
+                              last: true,
+                              onTap: () =>
+                                  context.push('/settings/church-reviews'),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 20),
+                      ],
 
                       // ── Account ──────────────────────────────────────────────────
                       const PulpitSectionHeader(title: 'Privacy & Account'),

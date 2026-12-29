@@ -8,6 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../features/auth/screens/auth_screen.dart';
 import '../../features/bible/screens/bible_reader_screen.dart';
 import '../../features/church/screens/church_hub_screen.dart';
+import '../../features/church/screens/church_reviews_screen.dart';
 import '../../features/church/screens/church_setup_screen.dart';
 import '../../features/church/screens/clips_screen.dart';
 import '../../features/church/screens/community_screen.dart';
@@ -34,6 +35,7 @@ import '../../features/settings/screens/blocked_people_screen.dart';
 import '../../features/settings/screens/delete_account_screen.dart';
 import '../../features/settings/screens/settings_screen.dart';
 import '../../features/church/screens/reports_screen.dart';
+import '../../features/church/screens/verify_church_screen.dart';
 import '../../features/splash/splash_screen.dart';
 import '../../features/word_study/screens/word_study_screen.dart';
 import '../../shared/state/onboarding_provider.dart';
@@ -307,6 +309,22 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           child: ChurchSetupScreen(
             editing: state.uri.queryParameters['edit'] == '1',
           ),
+        ),
+      ),
+      GoRoute(
+        path: '/church/verify',
+        pageBuilder: (context, state) => slideRightPage(
+          context: context,
+          state: state,
+          child: const VerifyChurchScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/settings/church-reviews',
+        pageBuilder: (context, state) => slideRightPage(
+          context: context,
+          state: state,
+          child: const ChurchReviewsScreen(),
         ),
       ),
       GoRoute(
