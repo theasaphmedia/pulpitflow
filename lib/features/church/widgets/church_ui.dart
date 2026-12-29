@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 
 import '../../../core/theme/app_theme.dart';
+import '../../../shared/widgets/brand.dart';
 
 /// The cream primary and outlined secondary buttons used across the app.
 Widget churchPrimaryButton(
@@ -115,6 +117,7 @@ Widget churchTextField(
       hintText: '$hint…',
       hintStyle: PulpitFonts.inter(fontSize: 16, color: c.textSecondary),
       errorText: error,
+      errorMaxLines: 3,
       counterText: '',
       filled: true,
       fillColor: c.card,
@@ -138,3 +141,134 @@ Widget churchTextField(
     ),
   );
 }
+
+/// A page that has one thing to say: join a church first, or something
+/// couldn't be loaded, with the one button that helps.
+class ChurchNotice extends StatelessWidget {
+  const ChurchNotice({
+    super.key,
+    required this.colors,
+    required this.eyebrow,
+    required this.title,
+    required this.accent,
+    required this.body,
+    required this.action,
+    required this.onAction,
+  });
+
+  /// Shown to someone who hasn't joined a church yet.
+  factory ChurchNotice.join(
+    BuildContext context,
+    PulpitColors colors, {
+    required String eyebrow,
+    required String body,
+  }) => ChurchNotice(
+    colors: colors,
+    eyebrow: eyebrow,
+    title: 'First, find your',
+    accent: 'church',
+    body: body,
+    action: 'Find My Church',
+    onAction: () => context.push('/church/find'),
+  );
+
+  final PulpitColors colors;
+  final String eyebrow;
+  final String title;
+  final String accent;
+  final String body;
+  final String action;
+  final VoidCallback onAction;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: colors.background,
+    body: SafeArea(
+      child: ListView(
+        children: [
+          PulpitPageHeader(
+            colors: colors,
+            eyebrow: eyebrow,
+            title: title,
+            accent: accent,
+            subtitle: body,
+            onBack: () => churchBack(context),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 24, 20, 0),
+            child: churchPrimaryButton(colors, action, onAction),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+/// Back to the last page, or to the church when this page was opened first.
+void churchBack(BuildContext context) =>
+    context.canPop() ? context.pop() : context.go('/');
+
+/// Asks before something is removed for the whole church.
+Future<bool> confirmRemove(
+  BuildContext context,
+  PulpitColors c, {
+  required String title,
+  required String body,
+  required String action,
+}) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: c.surface,
+        title: Text(title, style: PulpitType.title(c, size: 20)),
+        content: Text(body, style: PulpitType.label(c)),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Keep It'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: TextButton.styleFrom(foregroundColor: c.error),
+            child: Text(action),
+          ),
+        ],
+      ),
+    ) ??
+    false;
+
+/// The tappable card used in church lists.
+class ChurchCard extends StatelessWidget {
+  const ChurchCard({
+    super.key,
+    required this.colors,
+    required this.onTap,
+    required this.child,
+  });
+
+  final PulpitColors colors;
+  final VoidCallback onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    button: true,
+    child: Material(
+      color: colors.card,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(color: colors.border),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(padding: const EdgeInsets.all(18), child: child),
+      ),
+    ),
+  );
+}
+
+void churchSnack(BuildContext context, String message) =>
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));

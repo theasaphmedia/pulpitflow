@@ -352,6 +352,32 @@ class _Hub extends ConsumerWidget {
                 Expanded(
                   child: _HubTile(
                     colors: colors,
+                    icon: PhosphorIconsLight.bookmarkSimple,
+                    title: 'Plans',
+                    body: 'Daily readings',
+                    onTap: () => context.push('/church/plans'),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _HubTile(
+                    colors: colors,
+                    icon: PhosphorIconsLight.calendarBlank,
+                    title: 'Events',
+                    body: 'Save your place',
+                    onTap: () => context.push('/church/events'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+            child: Row(
+              children: [
+                Expanded(
+                  child: _HubTile(
+                    colors: colors,
                     icon: PhosphorIconsLight.chatsCircle,
                     title: 'Community',
                     body: 'Notices and groups',

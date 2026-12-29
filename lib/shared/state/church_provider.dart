@@ -2,12 +2,16 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../data/models/church_model.dart';
+import '../../data/models/event_model.dart';
 import '../../data/models/giving_model.dart';
+import '../../data/models/plan_model.dart';
 import '../../data/services/church_service.dart';
 import '../../data/services/clip_service.dart';
 import '../../data/services/community_service.dart';
+import '../../data/services/event_service.dart';
 import '../../data/services/giving_service.dart';
 import '../../data/services/live_service.dart';
+import '../../data/services/plan_service.dart';
 import 'auth_provider.dart';
 
 /// The signed-in user's church, or null if they haven't joined or set one up.
@@ -68,4 +72,77 @@ final groupMessagesProvider =
 /// A church's short videos, newest first.
 final clipsProvider = FutureProvider.family<List<ChurchClip>, String>(
   (ref, churchId) => clipService.list(churchId),
+);
+
+/// Reading plans a church's leaders have shared, newest first.
+final plansProvider = FutureProvider.family<List<ChurchPlan>, String>(
+  (ref, churchId) => planService.list(churchId),
+);
+
+/// The days the signed-in reader has finished, by plan.
+class PlanProgressNotifier extends AsyncNotifier<Map<String, Set<int>>> {
+  PlanProgressNotifier(this.churchId);
+
+  final String churchId;
+
+  @override
+  Future<Map<String, Set<int>>> build() {
+    ref.watch(currentUserProvider);
+    return planService.progress(churchId);
+  }
+
+  /// Shows at once, and goes back to how it was if it can't be saved.
+  /// Returns whether it was saved.
+  Future<bool> setDone(ChurchPlan plan, int day, bool done) async {
+    void apply(bool on) {
+      final now = state.value ?? const <String, Set<int>>{};
+      final days = {...?now[plan.id]};
+      on ? days.add(day) : days.remove(day);
+      state = AsyncData({...now, plan.id!: days});
+    }
+
+    apply(done);
+    try {
+      await planService.setDone(plan, day, done);
+      ref.invalidate(planReadersProvider(churchId));
+      return true;
+    } catch (e) {
+      if (kDebugMode) debugPrint('PlanProgressNotifier: $e');
+      apply(!done);
+      return false;
+    }
+  }
+}
+
+final planProgressProvider =
+    AsyncNotifierProvider.family<
+      PlanProgressNotifier,
+      Map<String, Set<int>>,
+      String
+    >(PlanProgressNotifier.new);
+
+/// How many people are reading each plan (leaders only).
+final planReadersProvider = FutureProvider.family<Map<String, int>, String>(
+  (ref, churchId) => planService.readers(churchId),
+);
+
+final eventsProvider = FutureProvider.family<List<ChurchEvent>, String>(
+  (ref, churchId) => eventService.list(churchId),
+);
+
+/// Places taken at each event.
+final eventPlacesProvider = FutureProvider.family<Map<String, int>, String>(
+  (ref, churchId) => eventService.places(churchId),
+);
+
+/// The events the signed-in person is going to.
+final myEventsProvider =
+    FutureProvider.family<Map<String, EventPerson>, String>((ref, churchId) {
+      ref.watch(currentUserProvider);
+      return eventService.mine(churchId);
+    });
+
+/// Everyone coming to an event (leaders only).
+final eventPeopleProvider = FutureProvider.family<List<EventPerson>, String>(
+  (ref, eventId) => eventService.people(eventId),
 );

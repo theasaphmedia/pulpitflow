@@ -12,7 +12,13 @@ import '../../features/church/screens/church_setup_screen.dart';
 import '../../features/church/screens/clips_screen.dart';
 import '../../features/church/screens/community_screen.dart';
 import '../../features/church/screens/find_church_screen.dart';
+import '../../features/church/screens/event_editor_screen.dart';
+import '../../features/church/screens/event_screen.dart';
+import '../../features/church/screens/events_screen.dart';
 import '../../features/church/screens/give_screen.dart';
+import '../../features/church/screens/plan_day_screen.dart';
+import '../../features/church/screens/plan_editor_screen.dart';
+import '../../features/church/screens/plans_screen.dart';
 import '../../features/church/screens/listen_screen.dart';
 import '../../features/home/screens/home_screen.dart';
 import '../../features/ideas/screens/idea_bank_screen.dart';
@@ -309,6 +315,70 @@ final appRouterProvider = Provider<GoRouter>((ref) {
           context: context,
           state: state,
           child: const GiveScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/church/plans',
+        pageBuilder: (context, state) => slideRightPage(
+          context: context,
+          state: state,
+          child: const PlansScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/church/plans/edit',
+        pageBuilder: (context, state) => slideRightPage(
+          context: context,
+          state: state,
+          child: PlanEditorScreen(
+            sermonId: state.uri.queryParameters['sermon'],
+            planId: state.uri.queryParameters['plan'],
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '/church/plans/:id',
+        pageBuilder: (context, state) => slideRightPage(
+          context: context,
+          state: state,
+          child: PlanScreen(planId: state.pathParameters['id']!),
+        ),
+      ),
+      GoRoute(
+        path: '/church/plans/:id/day/:day',
+        pageBuilder: (context, state) => slideRightPage(
+          context: context,
+          state: state,
+          child: PlanDayScreen(
+            planId: state.pathParameters['id']!,
+            day: int.tryParse(state.pathParameters['day']!) ?? 0,
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '/church/events',
+        pageBuilder: (context, state) => slideRightPage(
+          context: context,
+          state: state,
+          child: const EventsScreen(),
+        ),
+      ),
+      GoRoute(
+        path: '/church/events/edit',
+        pageBuilder: (context, state) => slideRightPage(
+          context: context,
+          state: state,
+          child: EventEditorScreen(
+            eventId: state.uri.queryParameters['event'],
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '/church/events/:id',
+        pageBuilder: (context, state) => slideRightPage(
+          context: context,
+          state: state,
+          child: EventScreen(eventId: state.pathParameters['id']!),
         ),
       ),
       GoRoute(

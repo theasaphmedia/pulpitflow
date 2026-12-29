@@ -23,6 +23,7 @@ import '../../../shared/state/theme_provider.dart';
 import '../../../shared/widgets/brand.dart';
 import '../../../shared/widgets/wide_layout.dart';
 import '../../church/widgets/live_now_card.dart';
+import '../widgets/church_next.dart';
 
 /// The pastor's Studio: the app's landing screen.
 ///
@@ -175,6 +176,13 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
             loading: church.isLoading,
             member: member,
           ).animate().fadeIn(duration: 400.ms);
+    final next = ref.watch(churchNextProvider);
+    final nextCard = ChurchNext.hasAny(next)
+        ? ChurchNext(
+            colors: colors,
+            next: next,
+          ).animate().fadeIn(duration: 400.ms)
+        : null;
     final hero = member
         ? null
         : _HeroCard(
@@ -229,7 +237,12 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                         const SizedBox(width: 28),
                         SizedBox(
                           width: 340,
-                          child: _stack([week, rhythm, churchCard], gap: 20),
+                          child: _stack([
+                            week,
+                            rhythm,
+                            churchCard,
+                            nextCard,
+                          ], gap: 20),
                         ),
                       ],
                     ),
@@ -254,6 +267,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   const SizedBox(height: 16),
                   churchCard,
                 ],
+                if (nextCard != null) ...[const SizedBox(height: 12), nextCard],
                 if (hero != null) ...[const SizedBox(height: 16), hero],
                 const SizedBox(height: 20),
                 quick,

@@ -9,6 +9,7 @@ import 'package:intl/intl.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/constants/scripture_data.dart';
 import '../../../data/models/sermon_model.dart';
+import '../../../shared/state/church_provider.dart';
 import '../../../shared/state/sermon_provider.dart';
 import '../../../shared/state/theme_provider.dart';
 import '../../../shared/widgets/brand.dart';
@@ -399,6 +400,11 @@ class _SermonListScreenState extends ConsumerState<SermonListScreen> {
               index: sermonIndex,
               onTap: () => context.push('/sermons/${sermon.id}/edit'),
               onPreach: () => context.push('/sermons/${sermon.id}/preach'),
+              onPlan:
+                  sermon.scriptureCount > 0 &&
+                      (ref.watch(myChurchProvider).value?.role.leads ?? false)
+                  ? () => context.push('/church/plans/edit?sermon=${sermon.id}')
+                  : null,
               onDuplicate: () =>
                   ref.read(sermonProvider.notifier).duplicateSermon(sermon),
               onDelete: () => _confirmDelete(context, sermon, colors),
@@ -684,6 +690,9 @@ class SermonCard extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback onPreach;
   final VoidCallback onDuplicate;
+
+  /// Makes a church reading plan; null when there's nothing to make it from.
+  final VoidCallback? onPlan;
   final VoidCallback onDelete;
   final Function(SermonStatus) onStatusChange;
 
@@ -695,6 +704,7 @@ class SermonCard extends StatelessWidget {
     required this.onTap,
     required this.onPreach,
     required this.onDuplicate,
+    this.onPlan,
     required this.onDelete,
     required this.onStatusChange,
   });
@@ -734,6 +744,7 @@ class SermonCard extends StatelessWidget {
                         // selection in the app.
                         HapticFeedback.selectionClick();
                         if (value == 'duplicate') onDuplicate();
+                        if (value == 'plan') onPlan?.call();
                         if (value == 'delete') onDelete();
                         if (value == 'draft') {
                           onStatusChange(SermonStatus.draft);
@@ -764,6 +775,16 @@ class SermonCard extends StatelessWidget {
                             colors,
                           ),
                         ),
+                        if (onPlan != null)
+                          PopupMenuItem(
+                            value: 'plan',
+                            child: _menuItem(
+                              PhosphorIconsLight.bookmarkSimple,
+                              'Make a Reading Plan',
+                              colors.accent,
+                              colors,
+                            ),
+                          ),
                         const PopupMenuDivider(),
                         PopupMenuItem(
                           value: 'draft',

@@ -82,12 +82,17 @@ class _DesktopMenu extends StatelessWidget {
     }
   }
 
-  bool _selected(String to) => to == '/church/community'
+  static const _inChurch = {
+    '/church/community',
+    '/church/clips',
+    '/church/plans',
+    '/church/events',
+  };
+
+  bool _selected(String to) => _inChurch.contains(to)
       ? path.startsWith(to)
       : to == '/church'
-      ? path.startsWith(to) &&
-            !path.startsWith('/church/community') &&
-            !path.startsWith('/church/clips')
+      ? path.startsWith(to) && !_inChurch.any(path.startsWith)
       : to == '/settings'
       ? path.startsWith(to)
       : path == to;
@@ -123,6 +128,18 @@ class _DesktopMenu extends StatelessWidget {
             PhosphorIconsLight.church,
             PhosphorIconsFill.church,
             'My Church',
+          ),
+          (
+            '/church/plans',
+            PhosphorIconsLight.bookmarkSimple,
+            PhosphorIconsFill.bookmarkSimple,
+            'Plans',
+          ),
+          (
+            '/church/events',
+            PhosphorIconsLight.calendarBlank,
+            PhosphorIconsFill.calendarBlank,
+            'Events',
           ),
           (
             '/church/community',
