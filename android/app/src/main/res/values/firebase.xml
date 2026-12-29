@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- From google-services.json. These identify the app and are in every copy
+     of it; the private key lives only in Supabase. -->
+<resources>
+    <string name="google_app_id" translatable="false">1:598470408922:android:6af027f5590955230243e3</string>
+    <string name="gcm_defaultSenderId" translatable="false">598470408922</string>
+    <string name="google_api_key" translatable="false">AIzaSyAMScIVq_g_kYl21Ai822azeoQnq2wUKHc</string>
+    <string name="project_id" translatable="false">pulpitflow-24090</string>
+    <string name="google_storage_bucket" translatable="false">pulpitflow-24090.firebasestorage.app</string>
+</resources>

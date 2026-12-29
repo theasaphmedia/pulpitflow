@@ -55,3 +55,8 @@ supabase/.temp/
 # Contains BIBLE_API_KEY — never commit. Bundled as a Flutter asset at build
 # time; CI (Vercel) writes this file from environment variables instead.
 .env
+
+# Firebase: the downloaded settings, and private service account keys
+google-services.json
+*firebase-adminsdk*.json
+*service-account*.json
