@@ -41,9 +41,16 @@ class SpokenReferences {
     }
     if (done) {
       // "The book of Romans… chapter eight" often has a breath in it.
-      final rest = words.sublist(found.isEmpty ? 0 : found.last.end);
-      _carried = rest.sublist(max(0, rest.length - 6));
+      var rest = words.sublist(found.isEmpty ? 0 : found.last.end);
+      rest = rest.sublist(max(0, rest.length - 6));
       _given.clear();
+      final last = found.lastOrNull;
+      if (last != null && !last.ref.hasVerses && words.length - last.end <= 6) {
+        // So has "Luke chapter twenty two… from forty to forty four".
+        rest = words.sublist(last.start);
+        _given.add(last.ref.label);
+      }
+      _carried = rest;
       _speaking = false;
     }
     return fresh;
@@ -51,6 +58,7 @@ class SpokenReferences {
 }
 
 typedef _Found = ({ScriptureRef ref, int end});
+typedef _Placed = ({ScriptureRef ref, int start, int end});
 
 List<String> _split(String s) => s
     .toLowerCase()
@@ -66,7 +74,8 @@ const _upTo = {'to', 'through', 'thru', 'till', 'until', 'and'};
 /// What people say between the chapter and the verse.
 const _between = {
   'from', 'reading', 'starting', 'beginning', 'at', 'the', 'and', 'in', //
-  'we', 'read', 'let', 'us', 'lets', 'with', 'of', 'book',
+  'we', 'read', 'let', 'us', 'lets', 'with', 'of', 'book', 'somewhere',
+  'around', 'about', 'down',
 };
 
 /// Whether the words after a reference rule out more of it. The last word is
@@ -81,11 +90,12 @@ bool _complete(List<String> words, int end) => words
           !_between.contains(w) &&
           !_verse.contains(w) &&
           !_chapter.contains(w) &&
+          _number([w], 0) == null &&
           w != 'hundred',
     );
 
-List<_Found> _findAll(List<String> w, ScriptureRef? context) {
-  final out = <_Found>[];
+List<_Placed> _findAll(List<String> w, ScriptureRef? context) {
+  final out = <_Placed>[];
   var last = context;
   var i = 0;
   while (i < w.length) {
@@ -93,7 +103,7 @@ List<_Found> _findAll(List<String> w, ScriptureRef? context) {
     if (f == null) {
       i++;
     } else {
-      out.add(f);
+      out.add((ref: f.ref, start: i, end: f.end));
       last = f.ref;
       i = f.end;
     }
@@ -188,9 +198,25 @@ _Found? _withVerse(List<String> w, BibleBook book, int chapter, int i) {
     j++;
   }
   final cue = _verse.contains(_at(w, j));
-  final v = cue ? _number(w, j + 1, afterCue: true) : _number(w, i);
+  var v = cue ? _number(w, j + 1, afterCue: true) : _number(w, i);
+  if (v == null && !cue && w.sublist(i, min(j, w.length)).contains('from')) {
+    // "From forty to forty four", with no "verse", has to be a range.
+    v = _number(w, j);
+    if (v != null && !const {'to', 'through'}.contains(_at(w, v.end))) {
+      return null;
+    }
+  }
   if (v == null) return null;
   final most = book.chapters[chapter - 1];
+  if (v.value > most && v.value < 100) {
+    // "Luke five, four to six" comes out as "forty six", which Luke 5 hasn't.
+    final from = v.value ~/ 10, to = v.value % 10;
+    if (from >= to || to > most) return null;
+    return (
+      ref: ScriptureRef(book, chapter: chapter, verseStart: from, verseEnd: to),
+      end: v.end,
+    );
+  }
   if (v.value < 1 || v.value > most) return null;
 
   int? to;
@@ -343,6 +369,11 @@ final Map<String, BibleBook> _said = () {
   if (const {'some', 'sum', 'sam', 'palm', 'palms'}.contains(w[i]) &&
       _number(w, i + 1) != null) {
     return (book: findBook('Psalm')!, length: 1, guessed: true);
+  }
+
+  // So is "Luke" as "look".
+  if (w[i] == 'look' && _chapter.contains(_at(w, i + 1))) {
+    return (book: findBook('Luke')!, length: 1, guessed: true);
   }
 
   // A long name that came out slightly wrong, with a number after it.

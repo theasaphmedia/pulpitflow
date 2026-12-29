@@ -423,6 +423,8 @@ void _listen((SendPort, String) setup) {
         debug: false,
       ),
       rule2MinTrailingSilence: 1.0,
+      // Only a pause ends a sentence, however long it gets.
+      rule3MinUtteranceLength: 1000000,
     ),
   );
   final stream = recogniser.createStream();
@@ -430,6 +432,9 @@ void _listen((SendPort, String) setup) {
   out.send(sound.sendPort);
 
   var last = '';
+
+  // How much of the text belongs to sentences already passed on.
+  var told = 0;
   sound.listen((m) {
     if (m == null) {
       stream.free();
@@ -445,11 +450,18 @@ void _listen((SendPort, String) setup) {
     while (recogniser.isReady(stream)) {
       recogniser.decode(stream);
     }
-    final text = recogniser.getResult(stream).text;
-    final done = recogniser.isEndpoint(stream);
-    if (text != last || (done && text.isNotEmpty)) out.send((text, done));
+    final all = recogniser.getResult(stream).text;
+    final text = all.substring(min(told, all.length)).trim();
+    final done = text.isNotEmpty && recogniser.isEndpoint(stream);
+    if (text != last || done) out.send((text, done));
     last = done ? '' : text;
-    if (done) recogniser.reset(stream);
+    if (done) told = all.length;
+    // Starting afresh loses the next word or two, which is often the name of
+    // the book. So it's only done every few minutes, to keep the text short.
+    if (done && told > 6000) {
+      recogniser.reset(stream);
+      told = 0;
+    }
     out.send(pcm.length);
   });
 }

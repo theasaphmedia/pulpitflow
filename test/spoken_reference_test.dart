@@ -44,7 +44,7 @@ final said = {
     'Ecclesiastes 3:1',
   ],
 
-  // From a real sermon.
+  // From real sermons.
   'Can you read with me one Chronicles chapter twelve verse thirty two': [
     '1 Chronicles 12:32',
   ],
@@ -53,6 +53,19 @@ final said = {
     '1 Kings 22:1',
   ],
   'but with God no wonder Psalm one forty four says what a lady': ['Psalm 144'],
+  'you see in Luke chapter five verse forty six Jesus is talking': [
+    'Luke 5:4-6',
+  ],
+  'Psalms chapter ninety six and in verse eleven I will read it': [
+    'Psalm 96:11',
+  ],
+  'Mark chapter fourteen from somewhere around twenty eight to thirty eight '
+      'together': [
+    'Mark 14:28-38',
+  ],
+  'if you right look chapter twenty two from forty to forty four you can': [
+    'Luke 22:40-44',
+  ],
 };
 
 void main() {
@@ -152,5 +165,20 @@ void main() {
       ears.hear('chapter eight verse one', done: true).single.label,
       'Romans 8:1',
     );
+  });
+
+  test('joins the verses to a chapter said a breath earlier', () {
+    final ears = SpokenReferences();
+    List<String> say(String s) => [
+      for (final r in ears.hear(s, done: true)) r.label,
+    ];
+    expect(say('if you write Luke chapter twenty two'), ['Luke 22']);
+    expect(say('from forty to forty four you can read it later'), [
+      'Luke 22:40-44',
+    ]);
+    // Only straight after the chapter.
+    expect(say('open to Romans chapter eight'), ['Romans 8']);
+    expect(say('this is a letter that has changed the world'), isEmpty);
+    expect(say('from four to six people came'), isEmpty);
   });
 }

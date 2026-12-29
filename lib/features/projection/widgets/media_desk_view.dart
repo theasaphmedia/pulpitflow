@@ -194,6 +194,13 @@ class _MediaDeskViewState extends State<MediaDeskView> {
   }
 
   Future<void> _onHeard(ScriptureRef ref) async {
+    // "Romans 8" again, while verse 28 of it is up: nothing new.
+    final last = _heard.firstOrNull?.ref;
+    if (!ref.hasVerses &&
+        last?.book == ref.book &&
+        last?.chapter == ref.chapter) {
+      return;
+    }
     final item = await desk.find(ref);
     if (item == null || !mounted) return;
     setState(() {
