@@ -2,9 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_animate/flutter_animate.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
+import 'package:go_router/go_router.dart';
 import 'package:phosphor_flutter/phosphor_flutter.dart';
 
+import '../../../core/preview.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../data/models/church_model.dart';
 import '../../../data/services/church_service.dart';
@@ -125,6 +126,9 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
 
       // Mark onboarding done — router will redirect to '/'
       await ref.read(onboardingNotifierProvider).complete();
+      // Preview builds let this page stay open by URL, so the router won't
+      // leave it for us.
+      if (kPulpitPreview && mounted) context.go('/');
     } finally {
       if (mounted) setState(() => _saving = false);
     }
