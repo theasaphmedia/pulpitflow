@@ -75,7 +75,7 @@ class ScriptureSheet extends StatefulWidget {
   State<ScriptureSheet> createState() => _ScriptureSheetState();
 }
 
-enum _View { find, books, chapters, read }
+enum _View { find, books, chapters, verses, read }
 
 class _ScriptureSheetState extends State<ScriptureSheet> {
   final _query = TextEditingController();
@@ -181,6 +181,22 @@ class _ScriptureSheetState extends State<ScriptureSheet> {
     Navigator.of(context).pop();
   }
 
+  /// Going somewhere in the Bible, a chapter leads to its verses. Adding to
+  /// a sermon, it opens as text, where verses are taken by tapping them.
+  void _chooseChapter(BibleBook book, int chapter) {
+    if (!widget.goTo) {
+      _openChapter(book, chapter);
+      return;
+    }
+    HapticFeedback.selectionClick();
+    FocusScope.of(context).unfocus();
+    setState(() {
+      _book = book;
+      _chapter = chapter;
+      _view = _View.verses;
+    });
+  }
+
   // ── Read ─────────────────────────────────────────────────────────────────
 
   Future<void> _openChapter(
@@ -280,6 +296,7 @@ class _ScriptureSheetState extends State<ScriptureSheet> {
       _View.find => _buildFind(),
       _View.books => _buildBooks(),
       _View.chapters => _buildChapters(),
+      _View.verses => _buildVerses(),
       _View.read => _buildRead(),
     };
     return Column(
@@ -313,6 +330,7 @@ class _ScriptureSheetState extends State<ScriptureSheet> {
       _View.find => widget.goTo ? 'GO TO' : 'ADD SCRIPTURE',
       _View.books => 'BOOKS',
       _View.chapters => (_book?.name ?? '').toUpperCase(),
+      _View.verses => '${_book?.name} $_chapter'.toUpperCase(),
       _View.read => '',
     };
     return Padding(
@@ -324,6 +342,7 @@ class _ScriptureSheetState extends State<ScriptureSheet> {
               setState(() {
                 _view = switch (_view) {
                   _View.read => _View.find,
+                  _View.verses => _View.chapters,
                   _View.chapters => _View.books,
                   _ => _View.find,
                 };
@@ -507,6 +526,11 @@ class _ScriptureSheetState extends State<ScriptureSheet> {
             '${p.book.chapters[p.chapter! - 1]} verses',
             () => _openChapter(p.book, p.chapter!),
           ),
+          if (widget.goTo) ...[
+            const SizedBox(height: 20),
+            _label('Or go to a verse'),
+            _verseGrid(p.book, p.chapter!),
+          ],
         ];
       }
       return [_label(p.book.name), _chapterGrid(p.book)];
@@ -614,7 +638,43 @@ class _ScriptureSheetState extends State<ScriptureSheet> {
     );
   }
 
-  Widget _chapterGrid(BibleBook b) {
+  Widget _buildVerses() {
+    final b = _book;
+    if (b == null) return const SizedBox.shrink();
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+      children: [
+        _rowButton(
+          'Read Whole Chapter',
+          '${b.chapters[_chapter - 1]} verses',
+          () => _openChapter(b, _chapter),
+        ),
+        const SizedBox(height: 20),
+        _label('Or go to a verse'),
+        _verseGrid(b, _chapter),
+      ],
+    );
+  }
+
+  Widget _chapterGrid(BibleBook b) => _numberGrid(
+    label: '${b.name} chapter',
+    count: b.chapters.length,
+    selected: b == _book && _view != _View.find ? _chapter : null,
+    onTap: (i) => _chooseChapter(b, i),
+  );
+
+  Widget _verseGrid(BibleBook b, int chapter) => _numberGrid(
+    label: 'Verse',
+    count: b.chapters[chapter - 1],
+    onTap: (v) => _openChapter(b, chapter, from: v),
+  );
+
+  Widget _numberGrid({
+    required String label,
+    required int count,
+    required ValueChanged<int> onTap,
+    int? selected,
+  }) {
     return GridView.count(
       crossAxisCount: 6,
       shrinkWrap: true,
@@ -622,24 +682,21 @@ class _ScriptureSheetState extends State<ScriptureSheet> {
       mainAxisSpacing: 6,
       crossAxisSpacing: 6,
       children: [
-        for (var i = 1; i <= b.chapters.length; i++)
+        for (var i = 1; i <= count; i++)
           Material(
-            color: b == _book && i == _chapter && _view != _View.find
-                ? c.textPrimary
-                : c.card,
+            color: i == selected ? c.textPrimary : c.card,
             borderRadius: BorderRadius.circular(10),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
-              onTap: () => _openChapter(b, i),
+              onTap: () => onTap(i),
               child: Center(
                 child: Text(
                   '$i',
+                  semanticsLabel: '$label $i',
                   style: PulpitFonts.inter(
                     fontSize: 15,
                     fontWeight: FontWeight.w600,
-                    color: b == _book && i == _chapter && _view != _View.find
-                        ? c.background
-                        : c.textPrimary,
+                    color: i == selected ? c.background : c.textPrimary,
                   ),
                 ),
               ),

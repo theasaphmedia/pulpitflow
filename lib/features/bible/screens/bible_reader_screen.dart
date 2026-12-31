@@ -1190,6 +1190,10 @@ class _ChapterPageState extends State<_ChapterPage> {
   final GlobalKey _textKey = GlobalKey();
   bool _consumedTarget = false;
 
+  // The verse just jumped to, tinted for a moment so the eye finds it.
+  int? _foundVerse;
+  Timer? _foundTimer;
+
   @override
   void initState() {
     super.initState();
@@ -1199,6 +1203,11 @@ class _ChapterPageState extends State<_ChapterPage> {
   @override
   void didUpdateWidget(covariant _ChapterPage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    // A new verse chosen in the chapter already open.
+    if (widget.targetVerse != null &&
+        widget.targetVerse != oldWidget.targetVerse) {
+      _consumedTarget = false;
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) => _maybeScrollToTarget());
   }
 
@@ -1207,16 +1216,19 @@ class _ChapterPageState extends State<_ChapterPage> {
   void _maybeScrollToTarget() {
     if (_consumedTarget || !mounted) return;
     final v = widget.targetVerse;
-    if (v == null || v <= 1) {
+    if (v == null) {
       _consumedTarget = true;
       return;
     }
     final box = _textKey.currentContext?.findRenderObject();
     if (box is! RenderParagraph || !_scroll.hasClients) return;
 
+    // Some translations leave a verse out: land on the next one instead.
     var offset = 0;
+    var found = v;
     for (final verse in widget.verses) {
-      if (verse.verseNumber == v) break;
+      found = verse.verseNumber;
+      if (found >= v) break;
       offset += _numberText(verse).length + _verseText(verse).length;
     }
     final caret = box.getOffsetForCaret(
@@ -1224,13 +1236,18 @@ class _ChapterPageState extends State<_ChapterPage> {
       Rect.zero,
     );
     final top = box.localToGlobal(caret, ancestor: context.findRenderObject());
-    final target = _scroll.offset + top.dy - 24;
+    final target = v <= 1 ? 0.0 : _scroll.offset + top.dy - 24;
     _consumedTarget = true;
     _scroll.animateTo(
       target.clamp(0, _scroll.position.maxScrollExtent),
       duration: const Duration(milliseconds: 400),
       curve: Curves.easeOutCubic,
     );
+    setState(() => _foundVerse = found);
+    _foundTimer?.cancel();
+    _foundTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted) setState(() => _foundVerse = null);
+    });
     widget.onVerseConsumed();
   }
 
@@ -1244,6 +1261,7 @@ class _ChapterPageState extends State<_ChapterPage> {
 
   @override
   void dispose() {
+    _foundTimer?.cancel();
     for (final t in _taps.values) {
       t.dispose();
     }
@@ -1299,7 +1317,7 @@ class _ChapterPageState extends State<_ChapterPage> {
             recognizer: tap,
             semanticsLabel: 'Verse $n. ${v.text.trim()}',
             style: TextStyle(
-              backgroundColor: selected
+              backgroundColor: selected || (hl == null && n == _foundVerse)
                   ? c.accent.withValues(alpha: 0.16)
                   : hl?.withValues(
                       alpha: flash ? 0.5 : (c.isDark ? 0.3 : 0.35),

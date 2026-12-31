@@ -35,6 +35,9 @@
 # Keep app model classes (Dart/Flutter handles these but safety net)
 -keep class com.tai.pulpitflow.** { *; }
 
+# PDF import reads text only; this optional picture decoder is not included
+-dontwarn com.gemalto.jp2.**
+
 # Remove logging in release
 -assumenosideeffects class android.util.Log {
     public static int d(...);
